@@ -1474,7 +1474,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               onTouchEnd={handleTouchEnd}
             >
               {/* Etiqueta del Producto en la esquina superior izquierda */}
-              <ProductCardBadge product={product} className="!top-2.5 !left-2.5 sm:!top-4 sm:!left-4 text-xs sm:text-sm px-2.5 sm:px-3 py-1 z-20" />
+              <ProductCardBadge
+                product={product}
+                textSizeClassName="text-sm sm:text-[11px]"
+                className="!top-2.5 !left-2.5 sm:!top-4 sm:!left-4 px-2.5 sm:px-3 py-1 z-20"
+              />
 
               {/* Etiqueta Dinámica sobre la Imagen en el centro de la imagen con fondo negro, letras e icono blancos */}
               {activeVariantBadge && (
@@ -1872,7 +1876,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                       ${(isCashMode ? (product.retailCashPrice || product.retailPrice) : product.retailPrice).toLocaleString('es-AR')}
                     </span>
                     <span className="text-sm sm:text-base text-gray-600 font-medium">
-                      precio por 1 unidad{isCashMode ? ' en efectivo' : ''}
+                      precio por <span className="text-sm sm:text-base font-bold text-gray-900">1</span> unidad{isCashMode ? ' en efectivo' : ''}
                     </span>
                   </div>
                   {quantity > 1 && (
@@ -1928,7 +1932,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                       ${currentRetailPrice.toLocaleString('es-AR')}
                     </span>
                     <span className="text-sm sm:text-base text-gray-600 font-medium">
-                      precio por 1 unidad{isCashMode ? ' en efectivo' : ''}
+                      precio por <span className="text-sm sm:text-base font-bold text-gray-900">1</span> unidad{isCashMode ? ' en efectivo' : ''}
                     </span>
                   </div>
                 </div>

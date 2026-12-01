@@ -7,6 +7,7 @@ interface ProductCardBadgeProps {
   tagId?: string;
   tag?: ProductTag;
   className?: string;
+  textSizeClassName?: string;
 }
 
 export const ProductCardBadge: React.FC<ProductCardBadgeProps> = ({
@@ -14,6 +15,7 @@ export const ProductCardBadge: React.FC<ProductCardBadgeProps> = ({
   tagId,
   tag,
   className = '',
+  textSizeClassName = 'text-[10px] sm:text-[11px]',
 }) => {
   // Resolve tag by direct tag prop, product.tag, product.tagId, or direct tagId
   const effectiveTagId = tagId || product?.tagId;
@@ -38,7 +40,7 @@ export const ProductCardBadge: React.FC<ProductCardBadgeProps> = ({
 
   return (
     <span
-      className={`absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-10 px-2 py-0.5 sm:px-2.5 sm:py-0.5 rounded text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase shadow-xs select-none pointer-events-none transition-all leading-tight ${className}`}
+      className={`absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-10 px-2 py-0.5 sm:px-2.5 sm:py-0.5 rounded ${textSizeClassName} font-extrabold tracking-wider uppercase shadow-xs select-none pointer-events-none transition-all leading-tight ${className}`}
       style={{
         backgroundColor: bgColor,
         color: textColor,

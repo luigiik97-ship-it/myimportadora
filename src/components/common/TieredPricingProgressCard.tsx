@@ -69,7 +69,7 @@ export const TieredPricingProgressCard: React.FC<TieredPricingProgressCardProps>
           }`}
         >
           {activeTier
-            ? `Escalón alcanzado: desde ${activeTier.minQty} ${activeTier.minQty === 1 ? 'unidad' : 'unidades'}`
+            ? `Precio desde ${activeTier.minQty} ${activeTier.minQty === 1 ? 'unidad' : 'unidades'} alcanzado`
             : 'Precios escalonados por cantidad'}
         </span>
         {currentQty > 0 && (
@@ -125,7 +125,7 @@ export const TieredPricingProgressCard: React.FC<TieredPricingProgressCardProps>
             <strong className="text-[#00a650]">
               ${nextTierPrice.toLocaleString('es-AR')} c/u
             </strong>{' '}
-            (desde {nextTier.minQty} u.)
+            (desde {nextTier.minQty} {nextTier.minQty === 1 ? 'unidad' : 'unidades'})
           </>
         ) : null}
       </p>
