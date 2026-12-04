@@ -1249,11 +1249,11 @@ export const QuickBuyView: React.FC<QuickBuyViewProps> = ({
                 )}
                 {rowPricing.isTiered && rowPricing.activeTier && (
                   <span className="inline-flex items-center font-semibold text-[10.5px] sm:text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md leading-none whitespace-nowrap">
-                    Escalón {rowPricing.activeTier.minQty}+
+                    +{rowPricing.activeTier.minQty}
                   </span>
                 )}
                 {rowPricing.isTiered && qtyStep > 1 && (
-                  <span className="inline-flex items-center font-semibold text-[10px] sm:text-[11px] text-[#0058bb] bg-blue-50/70 border border-blue-200/80 px-1.5 py-0.5 rounded-md leading-none whitespace-nowrap">
+                  <span className="hidden items-center font-semibold text-[10px] sm:text-[11px] text-[#0058bb] bg-blue-50/70 border border-blue-200/80 px-1.5 py-0.5 rounded-md leading-none whitespace-nowrap">
                     De a {qtyStep} u.
                   </span>
                 )}
@@ -1270,7 +1270,7 @@ export const QuickBuyView: React.FC<QuickBuyViewProps> = ({
               $ {activeUnitPrice.toLocaleString('es-AR')}
             </span>
             {rowPricing.isSet && (
-              <span className="text-[10px] text-gray-500 font-medium leading-tight whitespace-nowrap">
+              <span className="hidden text-[10px] text-gray-500 font-medium leading-tight whitespace-nowrap">
                 por set
               </span>
             )}
@@ -2171,7 +2171,7 @@ export const QuickBuyView: React.FC<QuickBuyViewProps> = ({
                     </div>
 
                     {/* Texto explicativo compacto al lado del nombre de la categoría */}
-                    <span className="text-[11px] sm:text-xs text-gray-500 font-normal leading-tight">
+                    <span className="text-[13.5px] sm:text-xs text-gray-500 font-normal leading-tight">
                       Compra desde 1 unidad, combina productos de esta categoría y obtén el precio mayorista desde {sampleMinQty} unids
                     </span>
                   </div>
