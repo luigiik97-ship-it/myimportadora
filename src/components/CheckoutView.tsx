@@ -636,8 +636,12 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             </div>
           )}
 
-          {/* 1. Tus Datos - Visible for all users with prefilled values */}
-          <div className="bg-transparent md:bg-white rounded-none md:rounded-xl border-0 md:border md:border-gray-200 p-1 md:p-4 shadow-none md:shadow-xs space-y-2.5 pb-4 border-b border-gray-100 md:border-b-0">
+          {/* 1. Tus Datos - Oculto visualmente si el usuario ya inició sesión */}
+          <div
+            className={`${
+              currentUser ? 'hidden' : ''
+            } bg-transparent md:bg-white rounded-none md:rounded-xl border-0 md:border md:border-gray-200 p-1 md:p-4 shadow-none md:shadow-xs space-y-2.5 pb-4 border-b border-gray-100 md:border-b-0`}
+          >
             <h2 className="text-sm sm:text-base md:text-lg font-bold text-gray-900 font-['Montserrat']">
               Tus Datos
             </h2>

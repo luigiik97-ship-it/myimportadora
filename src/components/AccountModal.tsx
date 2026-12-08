@@ -7,6 +7,7 @@ import { UserProfile, Order, Product, CartItem } from '../types';
 import { saveUserProfile, signOutUser, fetchUserOrders } from '../services/auth';
 import { buildUniversalWhatsAppUrl } from '../services/quickBuyLink';
 import { useModalScrollLock } from '../utils/scrollLock';
+import { isValidPostalCode } from '../utils/shipping';
 
 interface AccountModalProps {
   isOpen: boolean;
@@ -44,7 +45,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [floor, setFloor] = useState(profile.floor || '');
   const [city, setCity] = useState(profile.city || '');
   const [province, setProvince] = useState(profile.province || '');
-  const [postalCode, setPostalCode] = useState(profile.postalCode || '');
+  const [postalCode, setPostalCode] = useState((profile.postalCode || '').replace(/\D/g, '').slice(0, 4));
   const [receiverName, setReceiverName] = useState(profile.receiverName || '');
 
   // Orders state
@@ -66,7 +67,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setFloor(profile.floor || '');
     setCity(profile.city || '');
     setProvince(profile.province || '');
-    setPostalCode(profile.postalCode || '');
+    setPostalCode((profile.postalCode || '').replace(/\D/g, '').slice(0, 4));
     setReceiverName(profile.receiverName || '');
   }, [profile]);
 
@@ -131,9 +132,16 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   const handleSaveAddress = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSaving(true);
     setSaveSuccess(false);
     setSaveError(null);
+
+    const cleanPostalCode = postalCode.replace(/\D/g, '').slice(0, 4);
+    if (cleanPostalCode && !isValidPostalCode(cleanPostalCode)) {
+      setSaveError('Ingresá un código postal válido de 4 dígitos (entre 1000 y 9999).');
+      return;
+    }
+
+    setIsSaving(true);
 
     try {
       const updated: UserProfile = {
@@ -599,9 +607,18 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </label>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    pattern="[1-9][0-9]{3}"
+                    maxLength={4}
+                    title="Ingresá un código postal válido de 4 dígitos (entre 1000 y 9999)"
                     value={postalCode}
-                    onChange={(e) => setPostalCode(e.target.value)}
-                    placeholder="Ej: 1043 o C1043"
+                    onChange={(e) => setPostalCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      const paste = (e.clipboardData.getData('text') || '').replace(/\D/g, '');
+                      setPostalCode((prev) => (prev + paste).replace(/\D/g, '').slice(0, 4));
+                    }}
+                    placeholder="Ej: 1043"
                     className="w-full border border-gray-300 rounded-lg px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0058bb] focus:border-transparent transition-all"
                   />
                 </div>

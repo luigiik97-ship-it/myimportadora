@@ -61,7 +61,7 @@ export const VariantManager: React.FC<VariantManagerProps> = ({
     let defaultOptionName = 'Opción 1';
 
     if (variantTypes.length === 1) {
-      defaultName = 'Tamaño / Medida';
+      defaultName = 'Largo';
       defaultOptionName = 'Estándar';
     } else if (variantTypes.length === 2) {
       defaultName = 'Grosor de cadena / Selector opcional';
@@ -240,7 +240,7 @@ export const VariantManager: React.FC<VariantManagerProps> = ({
         },
         {
           id: `vt-size-${Date.now()}`,
-          name: 'Tamaño / Medida',
+          name: 'Largo',
           options: [
             {
               id: `opt-s1-${Date.now()}`,
@@ -275,7 +275,7 @@ export const VariantManager: React.FC<VariantManagerProps> = ({
         },
         {
           id: `vt-size-${Date.now()}`,
-          name: 'Tamaño / Medida',
+          name: 'Largo',
           options: [
             { id: `opt-s1-${Date.now()}`, name: '45 cm', images: [] },
             { id: `opt-s2-${Date.now()}`, name: '50 cm', images: [] },
@@ -334,7 +334,7 @@ export const VariantManager: React.FC<VariantManagerProps> = ({
                 {variantTypes.length === 0
                   ? 'Añadir 1ª Variante (Color/Modelo)'
                   : variantTypes.length === 1
-                  ? 'Añadir 2ª Variante (Tamaño/Medida)'
+                  ? 'Añadir 2ª Variante (Largo)'
                   : 'Añadir 3ª Variante (Grosor de cadena / Selector)'}
               </span>
             </button>
@@ -387,7 +387,7 @@ export const VariantManager: React.FC<VariantManagerProps> = ({
               : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
           }`}
         >
-          2 Variantes (Color + Tamaño)
+          2 Variantes (Color + Largo)
         </button>
         <button
           type="button"
@@ -398,7 +398,7 @@ export const VariantManager: React.FC<VariantManagerProps> = ({
               : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
           }`}
         >
-          3 Variantes (Color + Tamaño + Grosor)
+          3 Variantes (Color + Largo + Grosor)
         </button>
       </div>
 
@@ -447,7 +447,7 @@ export const VariantManager: React.FC<VariantManagerProps> = ({
                     type="text"
                     value={vt.name}
                     onChange={(e) => handleUpdateTypeName(vtIdx, e.target.value)}
-                    placeholder="Ej: Color / Modelo o Tamaño / Medida"
+                    placeholder="Ej: Color / Modelo o Largo"
                     className="font-bold text-gray-800 text-xs border border-gray-300 rounded px-2.5 py-1 w-full max-w-xs focus:ring-1 focus:ring-[#0058bb]"
                   />
                   <div className="flex gap-1">
@@ -460,10 +460,10 @@ export const VariantManager: React.FC<VariantManagerProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleUpdateTypeName(vtIdx, 'Tamaño / Medida')}
+                      onClick={() => handleUpdateTypeName(vtIdx, 'Largo')}
                       className="text-[10px] bg-gray-100 hover:bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded cursor-pointer"
                     >
-                      Tamaño
+                      Largo
                     </button>
                     <button
                       type="button"
