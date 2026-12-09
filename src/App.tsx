@@ -68,6 +68,7 @@ import { AuthModal } from './components/AuthModal';
 import { AccountModal } from './components/AccountModal';
 import { AddedToCartNotification, CartNotificationData } from './components/common/AddedToCartNotification';
 import { PurchaseModeProvider, PURCHASE_MODE_STORAGE_KEY } from './context/PurchaseModeContext';
+import { initMobileKeyboardVisibility } from './utils/mobileKeyboardVisibility';
 
 // Helper to serialize cart in a lightweight way, maintaining variant selection, image and price metadata
 const serializeCartForStorage = (items: CartItem[]) => {
@@ -110,6 +111,11 @@ const serializeCartForStorage = (items: CartItem[]) => {
 export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
+
+  // Ajuste automático de visibilidad de campos de escritura al abrir el teclado virtual en móviles
+  useEffect(() => {
+    return initMobileKeyboardVisibility();
+  }, []);
 
   const [products, setProducts] = useState<Product[]>(() => getCachedProducts());
   const [categories, setCategories] = useState<Category[]>(() => getCachedCategories());
