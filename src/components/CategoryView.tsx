@@ -453,7 +453,7 @@ export const CategoryView: React.FC<CategoryViewProps> = ({
                       targetWidth={480}
                       quality={75}
                       className={`w-full h-full object-cover ${
-                        isOutOfStock ? 'opacity-60 grayscale-[30%]' : 'group-hover:scale-105'
+                        isOutOfStock ? '' : 'group-hover:scale-105'
                       } transition-transform duration-300`}
                     />
                     <ProductCardBadge product={product} />
@@ -500,7 +500,7 @@ export const CategoryView: React.FC<CategoryViewProps> = ({
                     targetWidth={480}
                     quality={75}
                     className={`w-full h-full object-cover ${
-                      card.isOutOfStock ? 'opacity-60 grayscale-[30%]' : 'group-hover:scale-105'
+                      card.isOutOfStock ? '' : 'group-hover:scale-105'
                     } transition-transform duration-300`}
                   />
                   <ProductCardBadge product={card.virtualProduct} />
