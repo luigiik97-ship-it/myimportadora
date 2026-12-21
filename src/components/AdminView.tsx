@@ -18,7 +18,11 @@ import {
   getProductCoverImage,
   getNormalizedPriceTiers,
 } from '../utils/variantHelpers';
-import { VariantManager } from './admin/VariantManager';
+import {
+  VariantManager,
+  isActiveTransferMarkup,
+  calcTransferFromCash,
+} from './admin/VariantManager';
 import { StandaloneVariantsManager } from './admin/StandaloneVariantsManager';
 import { BulkPriceUpdate } from './admin/BulkPriceUpdate';
 import { CategoryManager } from './admin/CategoryManager';
@@ -769,6 +773,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
       wholesaleCashPrice: 900,
       retailCashPrice: 1350,
       cashPrice: 900,
+      transferMarkupPercent: undefined,
       pricingMode: 'normal',
       priceTiers: [],
       quantityStep: 1,
@@ -812,6 +817,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
     cloned.wholesaleCashPrice = parsedWholesaleCash;
     cloned.retailCashPrice = parsedRetailCash;
     cloned.cashPrice = parsedWholesaleCash;
+    cloned.transferMarkupPercent = isActiveTransferMarkup(cloned.transferMarkupPercent)
+      ? Number(cloned.transferMarkupPercent)
+      : undefined;
     cloned.pricingMode = cloned.pricingMode === 'tiered' || cloned.pricingMode === 'set' ? cloned.pricingMode : 'normal';
     cloned.priceTiers = Array.isArray(cloned.priceTiers) ? cloned.priceTiers : [];
     cloned.quantityStep =
@@ -840,6 +848,80 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
     setIsProductModalOpen(true);
   };
 
+  const handleTransferMarkupPercentChange = (rawValue: string | number | undefined) => {
+    if (!editingProduct) return;
+    const str = rawValue === undefined || rawValue === null ? '' : String(rawValue).trim();
+
+    if (str === '') {
+      // Clear percentage without touching any existing transfer prices so manual editing is immediate and unblocked
+      setEditingProduct({
+        ...editingProduct,
+        transferMarkupPercent: undefined,
+      });
+      return;
+    }
+
+    const parsed = Number(str);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+
+    const nextWholesalePrice =
+      editingProduct.wholesaleCashPrice !== undefined && Number(editingProduct.wholesaleCashPrice) > 0
+        ? calcTransferFromCash(editingProduct.wholesaleCashPrice, parsed)
+        : editingProduct.wholesalePrice;
+    const nextRetailPrice =
+      editingProduct.retailCashPrice !== undefined && Number(editingProduct.retailCashPrice) > 0
+        ? calcTransferFromCash(editingProduct.retailCashPrice, parsed)
+        : editingProduct.retailPrice;
+
+    const nextVariantTypes: VariantType[] = (editingProduct.variantTypes || []).map((vt) => ({
+      ...vt,
+      options: (vt.options || []).map((opt) => {
+        const nextOpt = { ...opt };
+        if (opt.wholesaleCashPrice !== undefined && Number(opt.wholesaleCashPrice) > 0) {
+          nextOpt.wholesalePrice = calcTransferFromCash(opt.wholesaleCashPrice, parsed);
+        }
+        if (opt.retailCashPrice !== undefined && Number(opt.retailCashPrice) > 0) {
+          nextOpt.retailPrice = calcTransferFromCash(opt.retailCashPrice, parsed);
+        }
+        return nextOpt;
+      }),
+    }));
+
+    const nextPriceTiers: PriceTier[] = Array.isArray(editingProduct.priceTiers)
+      ? editingProduct.priceTiers.map((tier) => ({
+          ...tier,
+          wholesalePrice:
+            Number(tier.wholesaleCashPrice) > 0
+              ? calcTransferFromCash(tier.wholesaleCashPrice, parsed)
+              : tier.wholesalePrice,
+          retailPrice:
+            Number(tier.retailCashPrice) > 0
+              ? calcTransferFromCash(tier.retailCashPrice, parsed)
+              : tier.retailPrice,
+        }))
+      : [];
+
+    const { colors, sizeVariants } = syncLegacyFields(
+      nextVariantTypes,
+      Number(nextWholesalePrice) || 0,
+      Number(nextRetailPrice) || 0,
+      editingProduct.cashPrice,
+      editingProduct.retailCashPrice,
+      editingProduct.wholesaleCashPrice
+    );
+
+    setEditingProduct({
+      ...editingProduct,
+      transferMarkupPercent: parsed,
+      wholesalePrice: nextWholesalePrice,
+      retailPrice: nextRetailPrice,
+      variantTypes: nextVariantTypes,
+      priceTiers: nextPriceTiers,
+      colors,
+      sizeVariants,
+    });
+  };
+
   const handleCopyPriceToVariants = (
     priceField: 'wholesalePrice' | 'retailPrice' | 'wholesaleCashPrice' | 'retailCashPrice'
   ) => {
@@ -858,12 +940,23 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
     }
 
     const numValue = Number(rawVal);
+    const hasMarkup = isActiveTransferMarkup(editingProduct.transferMarkupPercent);
+    const markupNum = hasMarkup ? Number(editingProduct.transferMarkupPercent) : 0;
+
     const updatedVariantTypes: VariantType[] = currentTypes.map((vt) => ({
       ...vt,
-      options: (vt.options || []).map((opt) => ({
-        ...opt,
-        [priceField]: numValue,
-      })),
+      options: (vt.options || []).map((opt) => {
+        const nextOpt = {
+          ...opt,
+          [priceField]: numValue,
+        };
+        if (hasMarkup && priceField === 'wholesaleCashPrice') {
+          nextOpt.wholesalePrice = calcTransferFromCash(numValue, markupNum);
+        } else if (hasMarkup && priceField === 'retailCashPrice') {
+          nextOpt.retailPrice = calcTransferFromCash(numValue, markupNum);
+        }
+        return nextOpt;
+      }),
     }));
 
     handleVariantTypesChange(updatedVariantTypes);
@@ -997,11 +1090,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
       }
     }
 
-    const currentVariantTypes = editingProduct.variantTypes || normalizeVariantTypes(editingProduct as Product);
-    const targetWholesalePrice = Number(editingProduct.wholesalePrice);
-    const targetRetailPrice = Number(editingProduct.retailPrice);
+    const sanitizedTransferMarkupPercent = isActiveTransferMarkup(editingProduct.transferMarkupPercent)
+      ? Number(editingProduct.transferMarkupPercent)
+      : undefined;
+
+    const currentVariantTypes: VariantType[] = editingProduct.variantTypes || normalizeVariantTypes(editingProduct as Product);
     const targetWholesaleCashPrice = Number(editingProduct.wholesaleCashPrice);
     const targetRetailCashPrice = Number(editingProduct.retailCashPrice);
+    const targetWholesalePrice = Number(editingProduct.wholesalePrice);
+    const targetRetailPrice = Number(editingProduct.retailPrice);
     const targetCashPrice = targetWholesaleCashPrice;
     const sanitizedQuantityStep =
       editingProduct.quantityStep !== undefined &&
@@ -1083,6 +1180,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
       cashPrice: targetCashPrice,
       retailCashPrice: targetRetailCashPrice,
       wholesaleCashPrice: targetWholesaleCashPrice,
+      transferMarkupPercent: sanitizedTransferMarkupPercent,
       pricingMode: activePricingMode,
       priceTiers: sanitizedTiers,
       quantityStep: sanitizedQuantityStep,
@@ -3799,6 +3897,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
                             <div>
                               <label className="text-[10px] font-semibold text-gray-700 block mb-0.5">
                                 May. Transf. ($)
+                                {isActiveTransferMarkup(editingProduct.transferMarkupPercent) && (
+                                  <span className="ml-1 text-[9px] text-[#0058bb] font-bold">Auto</span>
+                                )}
                               </label>
                               <input
                                 type="number"
@@ -3812,12 +3913,19 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
                                   };
                                   setEditingProduct({ ...editingProduct, priceTiers: next });
                                 }}
-                                className="w-full border border-gray-300 rounded px-2 py-1 text-xs bg-white"
+                                className={`w-full border rounded px-2 py-1 text-xs bg-white ${
+                                  isActiveTransferMarkup(editingProduct.transferMarkupPercent)
+                                    ? 'border-blue-200 text-[#0058bb] font-semibold'
+                                    : 'border-gray-300'
+                                }`}
                               />
                             </div>
                             <div>
                               <label className="text-[10px] font-semibold text-gray-700 block mb-0.5">
                                 Min. Transf. ($)
+                                {isActiveTransferMarkup(editingProduct.transferMarkupPercent) && (
+                                  <span className="ml-1 text-[9px] text-[#0058bb] font-bold">Auto</span>
+                                )}
                               </label>
                               <input
                                 type="number"
@@ -3831,7 +3939,11 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
                                   };
                                   setEditingProduct({ ...editingProduct, priceTiers: next });
                                 }}
-                                className="w-full border border-gray-300 rounded px-2 py-1 text-xs bg-white"
+                                className={`w-full border rounded px-2 py-1 text-xs bg-white ${
+                                  isActiveTransferMarkup(editingProduct.transferMarkupPercent)
+                                    ? 'border-blue-200 text-[#0058bb] font-semibold'
+                                    : 'border-gray-300'
+                                }`}
                               />
                             </div>
                             <div>
@@ -3843,10 +3955,20 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
                                 min={1}
                                 value={tier.wholesaleCashPrice || ''}
                                 onChange={(e) => {
+                                  const val = e.target.value === '' ? (0 as any) : Number(e.target.value);
                                   const next = [...(editingProduct.priceTiers || [])];
+                                  const hasMarkup = isActiveTransferMarkup(editingProduct.transferMarkupPercent);
                                   next[idx] = {
                                     ...next[idx],
-                                    wholesaleCashPrice: e.target.value === '' ? (0 as any) : Number(e.target.value),
+                                    wholesaleCashPrice: val,
+                                    ...(hasMarkup
+                                      ? {
+                                          wholesalePrice:
+                                            Number(val) > 0
+                                              ? calcTransferFromCash(val, Number(editingProduct.transferMarkupPercent))
+                                              : 0,
+                                        }
+                                      : {}),
                                   };
                                   setEditingProduct({ ...editingProduct, priceTiers: next });
                                 }}
@@ -3862,10 +3984,20 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
                                 min={1}
                                 value={tier.retailCashPrice || ''}
                                 onChange={(e) => {
+                                  const val = e.target.value === '' ? (0 as any) : Number(e.target.value);
                                   const next = [...(editingProduct.priceTiers || [])];
+                                  const hasMarkup = isActiveTransferMarkup(editingProduct.transferMarkupPercent);
                                   next[idx] = {
                                     ...next[idx],
-                                    retailCashPrice: e.target.value === '' ? (0 as any) : Number(e.target.value),
+                                    retailCashPrice: val,
+                                    ...(hasMarkup
+                                      ? {
+                                          retailPrice:
+                                            Number(val) > 0
+                                              ? calcTransferFromCash(val, Number(editingProduct.transferMarkupPercent))
+                                              : 0,
+                                        }
+                                      : {}),
                                   };
                                   setEditingProduct({ ...editingProduct, priceTiers: next });
                                 }}
@@ -3894,140 +4026,269 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
                 )}
               </div>
 
-              {/* Precios Generales & Stock */}
-              <div className="grid grid-cols-2 md:grid-cols-6 gap-3 bg-gray-50 p-3 rounded-lg border border-gray-200">
-                {/* 1. Mayorista Transferencia */}
-                <div className="flex flex-col justify-between">
-                  <div>
-                    <label className="font-semibold text-gray-700 block mb-1 text-xs">
-                      {editingProduct.pricingMode === 'set' ? 'Set May. Transf. ($)' : 'Mayorista Transf. ($)'}{' '}
-                      <span className="text-red-500 font-bold">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min={1}
-                      value={editingProduct.wholesalePrice ?? ''}
-                      onChange={(e) =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          wholesalePrice: e.target.value === '' ? ('' as any) : Number(e.target.value),
-                        })
-                      }
-                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white focus:ring-1 focus:ring-[#0058bb]"
-                      title="Precio mayorista por transferencia bancaria"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyPriceToVariants('wholesalePrice')}
-                    className="mt-1.5 w-full text-[10.5px] font-bold text-[#0058bb] bg-blue-50 hover:bg-blue-100 active:scale-95 border border-blue-200 rounded-md py-1 px-1.5 flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
-                    title="Copiar este precio a todas las variantes (columna Mayorista Transferencia)"
-                  >
-                    <Copy className="w-3 h-3 shrink-0" />
-                    <span>Copiar a variantes</span>
-                  </button>
-                </div>
+              {/* Porcentaje automático Efectivo → Transferencia (opcional por publicación) */}
+              {(() => {
+                const hasTransferMarkup = isActiveTransferMarkup(editingProduct.transferMarkupPercent);
+                const activeMarkupNum = hasTransferMarkup ? Number(editingProduct.transferMarkupPercent) : 0;
 
-                {/* 2. Minorista Transferencia */}
-                <div className="flex flex-col justify-between">
-                  <div>
-                    <label className="font-semibold text-gray-700 block mb-1 text-xs">
-                      {editingProduct.pricingMode === 'set' ? 'Set Min. Transf. ($)' : 'Minorista Transf. ($)'}{' '}
-                      <span className="text-red-500 font-bold">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min={1}
-                      value={editingProduct.retailPrice ?? ''}
-                      onChange={(e) =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          retailPrice: e.target.value === '' ? ('' as any) : Number(e.target.value),
-                        })
-                      }
-                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white focus:ring-1 focus:ring-[#0058bb]"
-                      title="Precio minorista por transferencia bancaria"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyPriceToVariants('retailPrice')}
-                    className="mt-1.5 w-full text-[10.5px] font-bold text-[#0058bb] bg-blue-50 hover:bg-blue-100 active:scale-95 border border-blue-200 rounded-md py-1 px-1.5 flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
-                    title="Copiar este precio a todas las variantes (columna Minorista Transferencia)"
-                  >
-                    <Copy className="w-3 h-3 shrink-0" />
-                    <span>Copiar a variantes</span>
-                  </button>
-                </div>
+                return (
+                  <>
+                    <div
+                      className={`rounded-xl p-3 border transition-colors ${
+                        hasTransferMarkup
+                          ? 'bg-blue-50/70 border-blue-200'
+                          : 'bg-gray-50/80 border-gray-200'
+                      }`}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <Percent className={`w-3.5 h-3.5 ${hasTransferMarkup ? 'text-[#0058bb]' : 'text-gray-500'}`} />
+                            <span className="font-bold text-gray-900 text-xs">
+                              Cálculo automático de transferencia (%)
+                            </span>
+                            {hasTransferMarkup ? (
+                              <span className="text-[10px] font-bold bg-[#0058bb] text-white px-1.5 py-0.5 rounded">
+                                Activo: +{activeMarkupNum}%
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-semibold bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded">
+                                Manual
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-gray-600 leading-snug">
+                            Opcional. Cargá un % y solo los precios en efectivo: transferencia (y variantes con efectivo) se calculan solos. Si borrás el %, podés editarlos manualmente.
+                          </p>
+                        </div>
 
-                {/* 3. Mayorista Efectivo */}
-                <div className="flex flex-col justify-between">
-                  <div>
-                    <label className="font-semibold text-teal-800 block mb-1 text-xs">
-                      {editingProduct.pricingMode === 'set' ? 'Set May. Efectivo ($)' : 'Mayorista Efectivo ($)'}{' '}
-                      <span className="text-red-500 font-bold">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min={1}
-                      value={editingProduct.wholesaleCashPrice ?? ''}
-                      onChange={(e) =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          wholesaleCashPrice: e.target.value === '' ? ('' as any) : Number(e.target.value),
-                        })
-                      }
-                      className="w-full border border-teal-300 rounded-lg px-3 py-2 text-xs bg-white focus:ring-1 focus:ring-teal-600 font-semibold text-teal-900"
-                      title="Precio en efectivo para compras mayoristas"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyPriceToVariants('wholesaleCashPrice')}
-                    className="mt-1.5 w-full text-[10.5px] font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 active:scale-95 border border-teal-200 rounded-md py-1 px-1.5 flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
-                    title="Copiar este precio a todas las variantes (columna Mayorista Efectivo)"
-                  >
-                    <Copy className="w-3 h-3 shrink-0" />
-                    <span>Copiar a variantes</span>
-                  </button>
-                </div>
+                        <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                          <div className="relative flex items-center">
+                            <input
+                              type="number"
+                              min={0}
+                              step="any"
+                              inputMode="decimal"
+                              placeholder="Ej: 15"
+                              value={editingProduct.transferMarkupPercent ?? ''}
+                              onChange={(e) => handleTransferMarkupPercentChange(e.target.value)}
+                              className={`w-20 border rounded-lg pl-2.5 pr-6 py-1.5 text-xs font-bold bg-white focus:ring-1 focus:ring-[#0058bb] ${
+                                hasTransferMarkup
+                                  ? 'border-[#0058bb] text-[#0058bb]'
+                                  : 'border-gray-300 text-gray-900'
+                              }`}
+                              title="Porcentaje que se suma al precio en efectivo para calcular transferencia"
+                            />
+                            <span className="absolute right-2 text-[11px] font-bold text-gray-400 pointer-events-none">
+                              %
+                            </span>
+                          </div>
 
-                {/* 4. Minorista Efectivo */}
-                <div className="flex flex-col justify-between">
-                  <div>
-                    <label className="font-semibold text-emerald-800 block mb-1 text-xs">
-                      {editingProduct.pricingMode === 'set' ? 'Set Min. Efectivo ($)' : 'Minorista Efectivo ($)'}{' '}
-                      <span className="text-red-500 font-bold">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min={1}
-                      value={editingProduct.retailCashPrice ?? ''}
-                      onChange={(e) =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          retailCashPrice: e.target.value === '' ? ('' as any) : Number(e.target.value),
-                          cashPrice: e.target.value === '' ? ('' as any) : Number(e.target.value),
-                        })
-                      }
-                      className="w-full border border-emerald-300 rounded-lg px-3 py-2 text-xs bg-white focus:ring-1 focus:ring-emerald-600 font-semibold text-emerald-900"
-                      title="Precio en efectivo para compras minoristas"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyPriceToVariants('retailCashPrice')}
-                    className="mt-1.5 w-full text-[10.5px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 active:scale-95 border border-emerald-200 rounded-md py-1 px-1.5 flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
-                    title="Copiar este precio a todas las variantes (columna Minorista Efectivo)"
-                  >
-                    <Copy className="w-3 h-3 shrink-0" />
-                    <span>Copiar a variantes</span>
-                  </button>
-                </div>
+                          {[10, 15, 20].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => handleTransferMarkupPercentChange(preset)}
+                              className={`px-2 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                                hasTransferMarkup && activeMarkupNum === preset
+                                  ? 'bg-[#0058bb] text-white border-[#0058bb]'
+                                  : 'bg-white text-gray-700 border-gray-300 hover:border-[#0058bb] hover:text-[#0058bb]'
+                              }`}
+                            >
+                              {preset}%
+                            </button>
+                          ))}
+
+                          {hasTransferMarkup && (
+                            <button
+                              type="button"
+                              onClick={() => handleTransferMarkupPercentChange('')}
+                              className="px-2 py-1.5 rounded-lg text-[11px] font-semibold border border-gray-300 bg-white text-gray-600 hover:text-red-600 hover:border-red-300 transition-colors cursor-pointer"
+                              title="Borrar el porcentaje y volver a editar transferencia manualmente"
+                            >
+                              Quitar %
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Precios Generales & Stock */}
+                    <div className="grid grid-cols-2 md:grid-cols-6 gap-3 bg-gray-50 p-3 rounded-lg border border-gray-200">
+                      {/* 1. Mayorista Transferencia */}
+                      <div className="flex flex-col justify-between">
+                        <div>
+                          <label className="font-semibold text-gray-700 block mb-1 text-xs">
+                            {editingProduct.pricingMode === 'set' ? 'Set May. Transf. ($)' : 'Mayorista Transf. ($)'}{' '}
+                            {hasTransferMarkup ? (
+                              <span className="text-[10px] text-[#0058bb] font-bold">Auto (+{activeMarkupNum}%)</span>
+                            ) : (
+                              <span className="text-red-500 font-bold">*</span>
+                            )}
+                          </label>
+                          <input
+                            type="number"
+                            required
+                            min={1}
+                            value={editingProduct.wholesalePrice ?? ''}
+                            onChange={(e) => {
+                              setEditingProduct({
+                                ...editingProduct,
+                                wholesalePrice: e.target.value === '' ? ('' as any) : Number(e.target.value),
+                              });
+                            }}
+                            className={`w-full border rounded-lg px-3 py-2 text-xs bg-white focus:ring-1 focus:ring-[#0058bb] ${
+                              hasTransferMarkup
+                                ? 'border-blue-200 text-[#0058bb] font-semibold'
+                                : 'border-gray-300'
+                            }`}
+                            title={
+                              hasTransferMarkup
+                                ? `Calculado automáticamente (+${activeMarkupNum}% sobre Mayorista Efectivo). Podés editarlo manualmente.`
+                                : 'Precio mayorista por transferencia bancaria'
+                            }
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyPriceToVariants('wholesalePrice')}
+                          className="mt-1.5 w-full text-[10.5px] font-bold text-[#0058bb] bg-blue-50 hover:bg-blue-100 active:scale-95 border border-blue-200 rounded-md py-1 px-1.5 flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
+                          title="Copiar este precio a todas las variantes (columna Mayorista Transferencia)"
+                        >
+                          <Copy className="w-3 h-3 shrink-0" />
+                          <span>Copiar a variantes</span>
+                        </button>
+                      </div>
+
+                      {/* 2. Minorista Transferencia */}
+                      <div className="flex flex-col justify-between">
+                        <div>
+                          <label className="font-semibold text-gray-700 block mb-1 text-xs">
+                            {editingProduct.pricingMode === 'set' ? 'Set Min. Transf. ($)' : 'Minorista Transf. ($)'}{' '}
+                            {hasTransferMarkup ? (
+                              <span className="text-[10px] text-[#0058bb] font-bold">Auto (+{activeMarkupNum}%)</span>
+                            ) : (
+                              <span className="text-red-500 font-bold">*</span>
+                            )}
+                          </label>
+                          <input
+                            type="number"
+                            required
+                            min={1}
+                            value={editingProduct.retailPrice ?? ''}
+                            onChange={(e) => {
+                              setEditingProduct({
+                                ...editingProduct,
+                                retailPrice: e.target.value === '' ? ('' as any) : Number(e.target.value),
+                              });
+                            }}
+                            className={`w-full border rounded-lg px-3 py-2 text-xs bg-white focus:ring-1 focus:ring-[#0058bb] ${
+                              hasTransferMarkup
+                                ? 'border-blue-200 text-[#0058bb] font-semibold'
+                                : 'border-gray-300'
+                            }`}
+                            title={
+                              hasTransferMarkup
+                                ? `Calculado automáticamente (+${activeMarkupNum}% sobre Minorista Efectivo). Podés editarlo manualmente.`
+                                : 'Precio minorista por transferencia bancaria'
+                            }
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyPriceToVariants('retailPrice')}
+                          className="mt-1.5 w-full text-[10.5px] font-bold text-[#0058bb] bg-blue-50 hover:bg-blue-100 active:scale-95 border border-blue-200 rounded-md py-1 px-1.5 flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
+                          title="Copiar este precio a todas las variantes (columna Minorista Transferencia)"
+                        >
+                          <Copy className="w-3 h-3 shrink-0" />
+                          <span>Copiar a variantes</span>
+                        </button>
+                      </div>
+
+                      {/* 3. Mayorista Efectivo */}
+                      <div className="flex flex-col justify-between">
+                        <div>
+                          <label className="font-semibold text-teal-800 block mb-1 text-xs">
+                            {editingProduct.pricingMode === 'set' ? 'Set May. Efectivo ($)' : 'Mayorista Efectivo ($)'}{' '}
+                            <span className="text-red-500 font-bold">*</span>
+                          </label>
+                          <input
+                            type="number"
+                            required
+                            min={1}
+                            value={editingProduct.wholesaleCashPrice ?? ''}
+                            onChange={(e) => {
+                              const val = e.target.value === '' ? ('' as any) : Number(e.target.value);
+                              setEditingProduct({
+                                ...editingProduct,
+                                wholesaleCashPrice: val,
+                                ...(hasTransferMarkup
+                                  ? {
+                                      wholesalePrice:
+                                        val !== '' && Number(val) > 0
+                                          ? calcTransferFromCash(val, activeMarkupNum)
+                                          : ('' as any),
+                                    }
+                                  : {}),
+                              });
+                            }}
+                            className="w-full border border-teal-300 rounded-lg px-3 py-2 text-xs bg-white focus:ring-1 focus:ring-teal-600 font-semibold text-teal-900"
+                            title="Precio en efectivo para compras mayoristas"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyPriceToVariants('wholesaleCashPrice')}
+                          className="mt-1.5 w-full text-[10.5px] font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 active:scale-95 border border-teal-200 rounded-md py-1 px-1.5 flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
+                          title="Copiar este precio a todas las variantes (columna Mayorista Efectivo)"
+                        >
+                          <Copy className="w-3 h-3 shrink-0" />
+                          <span>Copiar a variantes</span>
+                        </button>
+                      </div>
+
+                      {/* 4. Minorista Efectivo */}
+                      <div className="flex flex-col justify-between">
+                        <div>
+                          <label className="font-semibold text-emerald-800 block mb-1 text-xs">
+                            {editingProduct.pricingMode === 'set' ? 'Set Min. Efectivo ($)' : 'Minorista Efectivo ($)'}{' '}
+                            <span className="text-red-500 font-bold">*</span>
+                          </label>
+                          <input
+                            type="number"
+                            required
+                            min={1}
+                            value={editingProduct.retailCashPrice ?? ''}
+                            onChange={(e) => {
+                              const val = e.target.value === '' ? ('' as any) : Number(e.target.value);
+                              setEditingProduct({
+                                ...editingProduct,
+                                retailCashPrice: val,
+                                cashPrice: val,
+                                ...(hasTransferMarkup
+                                  ? {
+                                      retailPrice:
+                                        val !== '' && Number(val) > 0
+                                          ? calcTransferFromCash(val, activeMarkupNum)
+                                          : ('' as any),
+                                    }
+                                  : {}),
+                              });
+                            }}
+                            className="w-full border border-emerald-300 rounded-lg px-3 py-2 text-xs bg-white focus:ring-1 focus:ring-emerald-600 font-semibold text-emerald-900"
+                            title="Precio en efectivo para compras minoristas"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyPriceToVariants('retailCashPrice')}
+                          className="mt-1.5 w-full text-[10.5px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 active:scale-95 border border-emerald-200 rounded-md py-1 px-1.5 flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
+                          title="Copiar este precio a todas las variantes (columna Minorista Efectivo)"
+                        >
+                          <Copy className="w-3 h-3 shrink-0" />
+                          <span>Copiar a variantes</span>
+                        </button>
+                      </div>
 
                 {/* 5. Mínimo Mayorista (oculto/deshabilitado en Venta por Set conservando valor original) */}
                 {editingProduct.pricingMode === 'set' ? (
@@ -4082,6 +4343,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
                   </div>
                 </div>
               </div>
+                  </>
+                );
+              })()}
 
               {/* Sistema de Variantes e Imágenes Independientes por Opción */}
               <VariantManager
@@ -4095,6 +4359,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
                 baseStock={editingProduct.stock ?? 10}
                 isSetSaleMode={editingProduct.pricingMode === 'set'}
                 defaultSetUnits={editingProduct.defaultSetUnits ?? 1}
+                transferMarkupPercent={editingProduct.transferMarkupPercent}
               />
 
               {/* Descripción */}

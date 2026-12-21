@@ -189,6 +189,7 @@ export const hasProductsDataChanged = (prev: Product[], next: Product[]): boolea
     if ((a.pricingMode || 'normal') !== (b.pricingMode || 'normal')) return true;
     if ((a.quantityStep || 1) !== (b.quantityStep || 1)) return true;
     if ((a.defaultSetUnits || 0) !== (b.defaultSetUnits || 0)) return true;
+    if ((a.transferMarkupPercent ?? null) !== (b.transferMarkupPercent ?? null)) return true;
     if (JSON.stringify(a.priceTiers || []) !== JSON.stringify(b.priceTiers || [])) return true;
     if (JSON.stringify(a.variantTypes || []) !== JSON.stringify(b.variantTypes || [])) return true;
   }
@@ -751,6 +752,7 @@ function extractProductPricingMeta(
   priceTiers: PriceTier[];
   quantityStep?: number;
   defaultSetUnits?: number;
+  transferMarkupPercent?: number;
 } {
   let pricingMode: ProductPricingMode = 'normal';
   const rawMode = item?.pricing_mode ?? item?.pricingMode;
@@ -815,7 +817,33 @@ function extractProductPricingMeta(
     }
   }
 
-  return { pricingMode, priceTiers, quantityStep, defaultSetUnits };
+  let transferMarkupPercent: number | undefined = undefined;
+  const rawTransferMarkup = item?.transfer_markup_percent ?? item?.transferMarkupPercent;
+  if (
+    rawTransferMarkup !== undefined &&
+    rawTransferMarkup !== null &&
+    String(rawTransferMarkup).trim() !== '' &&
+    Number.isFinite(Number(rawTransferMarkup)) &&
+    Number(rawTransferMarkup) >= 0
+  ) {
+    transferMarkupPercent = Number(rawTransferMarkup);
+  } else if (Array.isArray(rawSpecs)) {
+    const markupSpec = rawSpecs.find(
+      (s: any) => s && (s.key === '__transfer_markup_percent' || s.label === '__transfer_markup_percent')
+    );
+    if (
+      markupSpec &&
+      markupSpec.value !== undefined &&
+      markupSpec.value !== null &&
+      String(markupSpec.value).trim() !== '' &&
+      Number.isFinite(Number(markupSpec.value)) &&
+      Number(markupSpec.value) >= 0
+    ) {
+      transferMarkupPercent = Number(markupSpec.value);
+    }
+  }
+
+  return { pricingMode, priceTiers, quantityStep, defaultSetUnits, transferMarkupPercent };
 }
 
 export const fetchProducts = async (options?: { force?: boolean }): Promise<Product[]> => {
@@ -1001,6 +1029,7 @@ export const fetchProducts = async (options?: { force?: boolean }): Promise<Prod
                 priceTiers: pricingMeta.priceTiers,
                 quantityStep: pricingMeta.quantityStep,
                 defaultSetUnits: pricingMeta.defaultSetUnits,
+                transferMarkupPercent: pricingMeta.transferMarkupPercent,
                 colors,
                 sizeVariants,
                 variantTypes,
@@ -1210,6 +1239,7 @@ export const fetchSingleProduct = async (id: string): Promise<Product | null> =>
       priceTiers: pricingMeta.priceTiers,
       quantityStep: pricingMeta.quantityStep,
       defaultSetUnits: pricingMeta.defaultSetUnits,
+      transferMarkupPercent: pricingMeta.transferMarkupPercent,
       colors,
       sizeVariants,
       variantTypes,
@@ -1296,6 +1326,14 @@ export const createProduct = async (product: Omit<Product, 'id'> & { id?: string
     newProduct.defaultSetUnits !== undefined && !isNaN(Number(newProduct.defaultSetUnits)) && Number(newProduct.defaultSetUnits) >= 1
       ? Math.floor(Number(newProduct.defaultSetUnits))
       : undefined;
+  const normalizedCreateTransferMarkup =
+    newProduct.transferMarkupPercent !== undefined &&
+    newProduct.transferMarkupPercent !== null &&
+    String(newProduct.transferMarkupPercent).trim() !== '' &&
+    Number.isFinite(Number(newProduct.transferMarkupPercent)) &&
+    Number(newProduct.transferMarkupPercent) >= 0
+      ? Number(newProduct.transferMarkupPercent)
+      : undefined;
 
   const specsWithMeta: ProductSpec[] = [
     ...cleanUserSpecs,
@@ -1309,6 +1347,9 @@ export const createProduct = async (product: Omit<Product, 'id'> & { id?: string
       : []),
     ...(normalizedCreateSetUnits !== undefined
       ? [{ label: '__default_set_units', value: String(normalizedCreateSetUnits) }]
+      : []),
+    ...(normalizedCreateTransferMarkup !== undefined
+      ? [{ label: '__transfer_markup_percent', value: String(normalizedCreateTransferMarkup) }]
       : []),
     ...(newProduct.cashPrice !== undefined && newProduct.cashPrice !== null ? [{ label: '__cash_price', value: String(newProduct.cashPrice) }] : []),
     ...(targetRetailCashPrice !== undefined && targetRetailCashPrice !== null ? [{ label: '__retail_cash_price', value: String(targetRetailCashPrice) }] : []),
@@ -1393,6 +1434,7 @@ export const createProduct = async (product: Omit<Product, 'id'> & { id?: string
   newProduct.priceTiers = normalizedCreatePriceTiers;
   newProduct.quantityStep = normalizedCreateQuantityStep;
   newProduct.defaultSetUnits = normalizedCreateSetUnits;
+  newProduct.transferMarkupPercent = normalizedCreateTransferMarkup;
 
   // Always update local cache
   const local = getLocalProducts();
@@ -1481,6 +1523,19 @@ export const updateProduct = async (id: string, updates: Partial<Product>): Prom
       ? Math.floor(Number(rawTargetSetUnits))
       : undefined;
 
+  const rawTargetTransferMarkup =
+    'transferMarkupPercent' in updates
+      ? updates.transferMarkupPercent
+      : existingProduct?.transferMarkupPercent;
+  const targetTransferMarkupPercent =
+    rawTargetTransferMarkup !== undefined &&
+    rawTargetTransferMarkup !== null &&
+    String(rawTargetTransferMarkup).trim() !== '' &&
+    Number.isFinite(Number(rawTargetTransferMarkup)) &&
+    Number(rawTargetTransferMarkup) >= 0
+      ? Number(rawTargetTransferMarkup)
+      : undefined;
+
   const specsWithMeta: ProductSpec[] = [
     ...baseSpecs,
     { label: SPECS_VARIANT_TYPES_KEY, value: serializedVariantTypesMeta },
@@ -1493,6 +1548,9 @@ export const updateProduct = async (id: string, updates: Partial<Product>): Prom
       : []),
     ...(targetDefaultSetUnits !== undefined
       ? [{ label: '__default_set_units', value: String(targetDefaultSetUnits) }]
+      : []),
+    ...(targetTransferMarkupPercent !== undefined
+      ? [{ label: '__transfer_markup_percent', value: String(targetTransferMarkupPercent) }]
       : []),
     ...(targetCashPrice !== undefined && targetCashPrice !== null ? [{ label: '__cash_price', value: String(targetCashPrice) }] : []),
     ...(targetRetailCashPrice !== undefined && targetRetailCashPrice !== null ? [{ label: '__retail_cash_price', value: String(targetRetailCashPrice) }] : []),
@@ -1606,6 +1664,7 @@ export const updateProduct = async (id: string, updates: Partial<Product>): Prom
         priceTiers: targetPriceTiers,
         quantityStep: targetQuantityStep,
         defaultSetUnits: targetDefaultSetUnits,
+        transferMarkupPercent: targetTransferMarkupPercent,
         tagId: updates.tagId !== undefined ? updates.tagId : existingProduct?.tagId,
         tag: updates.tag !== undefined ? updates.tag : existingProduct?.tag,
       }
@@ -1627,6 +1686,7 @@ export const updateProduct = async (id: string, updates: Partial<Product>): Prom
         priceTiers: targetPriceTiers,
         quantityStep: targetQuantityStep,
         defaultSetUnits: targetDefaultSetUnits,
+        transferMarkupPercent: targetTransferMarkupPercent,
         colors,
         sizeVariants,
         variantTypes: currentVariantTypes,
@@ -2143,6 +2203,7 @@ export const verifyAndSanitizeOrderPayload = async (
               priceTiers: pricingMeta.priceTiers,
               quantityStep: pricingMeta.quantityStep,
               defaultSetUnits: pricingMeta.defaultSetUnits,
+              transferMarkupPercent: pricingMeta.transferMarkupPercent,
               colors: Array.isArray(item.colors) ? item.colors : [],
               sizeVariants: Array.isArray(item.size_variants) ? item.size_variants : cleanSizeVariantsList(item.sizeVariants || []),
               variantTypes: Array.isArray(item.variant_types) ? item.variant_types : normalizeVariantTypes(item),

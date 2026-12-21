@@ -20,6 +20,19 @@ import {
 } from 'lucide-react';
 import { ImageOptimizationBadge } from './ImageOptimizationBadge';
 
+export const isActiveTransferMarkup = (percent: unknown): percent is number =>
+  percent !== undefined &&
+  percent !== null &&
+  String(percent).trim() !== '' &&
+  Number.isFinite(Number(percent)) &&
+  Number(percent) >= 0;
+
+export const calcTransferFromCash = (cashPrice: unknown, percent: number): number => {
+  const num = Number(cashPrice);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return Math.round(num * (1 + percent / 100));
+};
+
 interface VariantManagerProps {
   variantTypes: VariantType[];
   onChange: (updatedVariantTypes: VariantType[]) => void;
@@ -31,6 +44,7 @@ interface VariantManagerProps {
   baseStock?: number;
   isSetSaleMode?: boolean;
   defaultSetUnits?: number;
+  transferMarkupPercent?: number;
 }
 
 export const VariantManager: React.FC<VariantManagerProps> = ({
@@ -44,7 +58,10 @@ export const VariantManager: React.FC<VariantManagerProps> = ({
   baseStock = 10,
   isSetSaleMode = false,
   defaultSetUnits = 1,
+  transferMarkupPercent,
 }) => {
+  const hasTransferMarkup = isActiveTransferMarkup(transferMarkupPercent);
+  const activeMarkupNum = hasTransferMarkup ? Number(transferMarkupPercent) : 0;
   // Active expanded option ID for image management
   const [expandedOptionId, setExpandedOptionId] = useState<string | null>(null);
 
@@ -133,10 +150,26 @@ export const VariantManager: React.FC<VariantManagerProps> = ({
   ) => {
     const updated = [...variantTypes];
     const targetType = updated[typeIndex];
-    targetType.options[optionIndex] = {
+    const nextOption: VariantOption = {
       ...targetType.options[optionIndex],
       [field]: value,
     };
+
+    if (hasTransferMarkup) {
+      if (field === 'wholesaleCashPrice') {
+        nextOption.wholesalePrice =
+          value !== undefined && Number(value) > 0
+            ? calcTransferFromCash(value, activeMarkupNum)
+            : undefined;
+      } else if (field === 'retailCashPrice') {
+        nextOption.retailPrice =
+          value !== undefined && Number(value) > 0
+            ? calcTransferFromCash(value, activeMarkupNum)
+            : undefined;
+      }
+    }
+
+    targetType.options[optionIndex] = nextOption;
     onChange(updated);
   };
 
@@ -642,95 +675,128 @@ export const VariantManager: React.FC<VariantManagerProps> = ({
                         })()}
 
                         {/* Optional Prices Override */}
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-gray-500 font-semibold">May Transf $:</span>
-                            <input
-                              type="number"
-                              min={0}
-                              placeholder={String(baseWholesalePrice)}
-                              value={option.wholesalePrice ?? ''}
-                              onChange={(e) =>
-                                handleUpdateOption(
-                                  vtIdx,
-                                  optIdx,
-                                  'wholesalePrice',
-                                  e.target.value === '' ? undefined : Number(e.target.value)
-                                )
-                              }
-                              className="w-18 border border-gray-300 rounded px-1.5 py-1 text-xs bg-white focus:ring-1 focus:ring-[#0058bb]"
-                              title="Precio mayorista por transferencia para esta variante"
-                            />
-                          </div>
+                        {(() => {
+                          const autoWholesaleFromCash =
+                            hasTransferMarkup &&
+                            option.wholesaleCashPrice !== undefined &&
+                            Number(option.wholesaleCashPrice) > 0;
+                          const autoRetailFromCash =
+                            hasTransferMarkup &&
+                            option.retailCashPrice !== undefined &&
+                            Number(option.retailCashPrice) > 0;
 
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-gray-500 font-semibold">Min Transf $:</span>
-                            <input
-                              type="number"
-                              min={0}
-                              placeholder={String(baseRetailPrice)}
-                              value={option.retailPrice ?? ''}
-                              onChange={(e) =>
-                                handleUpdateOption(
-                                  vtIdx,
-                                  optIdx,
-                                  'retailPrice',
-                                  e.target.value === '' ? undefined : Number(e.target.value)
-                                )
-                              }
-                              className="w-18 border border-gray-300 rounded px-1.5 py-1 text-xs bg-white focus:ring-1 focus:ring-[#0058bb]"
-                              title="Precio minorista por transferencia para esta variante"
-                            />
-                          </div>
+                          return (
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <div className="flex items-center gap-1">
+                                <span className="text-[10px] text-gray-500 font-semibold">
+                                  May Transf ${autoWholesaleFromCash ? ` (+${activeMarkupNum}%)` : ''}:
+                                </span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  placeholder={String(baseWholesalePrice)}
+                                  value={option.wholesalePrice ?? ''}
+                                  onChange={(e) => {
+                                    handleUpdateOption(
+                                      vtIdx,
+                                      optIdx,
+                                      'wholesalePrice',
+                                      e.target.value === '' ? undefined : Number(e.target.value)
+                                    );
+                                  }}
+                                  className={`w-18 border rounded px-1.5 py-1 text-xs bg-white focus:ring-1 focus:ring-[#0058bb] ${
+                                    autoWholesaleFromCash
+                                      ? 'border-blue-200 text-[#0058bb] font-semibold'
+                                      : 'border-gray-300'
+                                  }`}
+                                  title={
+                                    autoWholesaleFromCash
+                                      ? `Calculado automáticamente (+${activeMarkupNum}% sobre May Efec). Podés editarlo manualmente.`
+                                      : 'Precio mayorista por transferencia para esta variante'
+                                  }
+                                />
+                              </div>
 
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-teal-700 font-semibold">May Efec $:</span>
-                            <input
-                              type="number"
-                              min={0}
-                              placeholder={
-                                baseWholesaleCashPrice !== undefined && baseWholesaleCashPrice > 0
-                                  ? String(baseWholesaleCashPrice)
-                                  : (baseCashPrice !== undefined && baseCashPrice > 0 ? String(baseCashPrice) : '')
-                              }
-                              value={option.wholesaleCashPrice ?? ''}
-                              onChange={(e) =>
-                                handleUpdateOption(
-                                  vtIdx,
-                                  optIdx,
-                                  'wholesaleCashPrice',
-                                  e.target.value === '' ? undefined : Number(e.target.value)
-                                )
-                              }
-                              className="w-18 border border-teal-300 rounded px-1.5 py-1 text-xs bg-white focus:ring-1 focus:ring-teal-600"
-                              title="Precio en efectivo mayorista para esta variante"
-                            />
-                          </div>
+                              <div className="flex items-center gap-1">
+                                <span className="text-[10px] text-gray-500 font-semibold">
+                                  Min Transf ${autoRetailFromCash ? ` (+${activeMarkupNum}%)` : ''}:
+                                </span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  placeholder={String(baseRetailPrice)}
+                                  value={option.retailPrice ?? ''}
+                                  onChange={(e) => {
+                                    handleUpdateOption(
+                                      vtIdx,
+                                      optIdx,
+                                      'retailPrice',
+                                      e.target.value === '' ? undefined : Number(e.target.value)
+                                    );
+                                  }}
+                                  className={`w-18 border rounded px-1.5 py-1 text-xs bg-white focus:ring-1 focus:ring-[#0058bb] ${
+                                    autoRetailFromCash
+                                      ? 'border-blue-200 text-[#0058bb] font-semibold'
+                                      : 'border-gray-300'
+                                  }`}
+                                  title={
+                                    autoRetailFromCash
+                                      ? `Calculado automáticamente (+${activeMarkupNum}% sobre Min Efec). Podés editarlo manualmente.`
+                                      : 'Precio minorista por transferencia para esta variante'
+                                  }
+                                />
+                              </div>
 
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-emerald-700 font-semibold">Min Efec $:</span>
-                            <input
-                              type="number"
-                              min={0}
-                              placeholder={
-                                baseRetailCashPrice !== undefined && baseRetailCashPrice > 0
-                                  ? String(baseRetailCashPrice)
-                                  : (baseCashPrice !== undefined && baseCashPrice > 0 ? String(baseCashPrice) : '')
-                              }
-                              value={option.retailCashPrice ?? ''}
-                              onChange={(e) =>
-                                handleUpdateOption(
-                                  vtIdx,
-                                  optIdx,
-                                  'retailCashPrice',
-                                  e.target.value === '' ? undefined : Number(e.target.value)
-                                )
-                              }
-                              className="w-18 border border-emerald-300 rounded px-1.5 py-1 text-xs bg-white focus:ring-1 focus:ring-emerald-600"
-                              title="Precio en efectivo minorista para esta variante"
-                            />
-                          </div>
-                        </div>
+                              <div className="flex items-center gap-1">
+                                <span className="text-[10px] text-teal-700 font-semibold">May Efec $:</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  placeholder={
+                                    baseWholesaleCashPrice !== undefined && baseWholesaleCashPrice > 0
+                                      ? String(baseWholesaleCashPrice)
+                                      : (baseCashPrice !== undefined && baseCashPrice > 0 ? String(baseCashPrice) : '')
+                                  }
+                                  value={option.wholesaleCashPrice ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateOption(
+                                      vtIdx,
+                                      optIdx,
+                                      'wholesaleCashPrice',
+                                      e.target.value === '' ? undefined : Number(e.target.value)
+                                    )
+                                  }
+                                  className="w-18 border border-teal-300 rounded px-1.5 py-1 text-xs bg-white focus:ring-1 focus:ring-teal-600"
+                                  title="Precio en efectivo mayorista para esta variante"
+                                />
+                              </div>
+
+                              <div className="flex items-center gap-1">
+                                <span className="text-[10px] text-emerald-700 font-semibold">Min Efec $:</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  placeholder={
+                                    baseRetailCashPrice !== undefined && baseRetailCashPrice > 0
+                                      ? String(baseRetailCashPrice)
+                                      : (baseCashPrice !== undefined && baseCashPrice > 0 ? String(baseCashPrice) : '')
+                                  }
+                                  value={option.retailCashPrice ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateOption(
+                                      vtIdx,
+                                      optIdx,
+                                      'retailCashPrice',
+                                      e.target.value === '' ? undefined : Number(e.target.value)
+                                    )
+                                  }
+                                  className="w-18 border border-emerald-300 rounded px-1.5 py-1 text-xs bg-white focus:ring-1 focus:ring-emerald-600"
+                                  title="Precio en efectivo minorista para esta variante"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {/* Photo Toggle Button */}
                         <button

@@ -86,6 +86,7 @@ export interface Product {
   cashPrice?: number; // Base cash price (backward-compatibility)
   retailCashPrice?: number; // Base retail cash price (Precio en efectivo minorista)
   wholesaleCashPrice?: number; // Base wholesale cash price (Precio en efectivo mayorista)
+  transferMarkupPercent?: number; // Optional per-publication percentage added to cash prices to auto-calculate transfer prices
   pricingMode?: ProductPricingMode; // 'normal' (por defecto) | 'tiered' (precios escalonados) | 'set' (venta por set)
   priceTiers?: PriceTier[]; // Escalones configurados para precios escalonados
   quantityStep?: number; // Incremento obligatorio de cantidad para precios escalonados (por defecto 1)
