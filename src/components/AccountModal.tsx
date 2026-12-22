@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { 
   X, User, MapPin, Package, LogOut, Loader2, CheckCircle2, 
-  AlertCircle, ChevronRight, Clock, Truck, Store, ExternalLink, RefreshCw
+  AlertCircle, ChevronRight, Clock, Truck, Store, ExternalLink, RefreshCw, Download
 } from 'lucide-react';
 import { UserProfile, Order, Product, CartItem } from '../types';
 import { saveUserProfile, signOutUser, fetchUserOrders } from '../services/auth';
 import { buildUniversalWhatsAppUrl } from '../services/quickBuyLink';
 import { useModalScrollLock } from '../utils/scrollLock';
 import { isValidPostalCode } from '../utils/shipping';
+import { downloadOrderReceiptPdf } from '../utils/orderReceipt';
 
 interface AccountModalProps {
   isOpen: boolean;
@@ -51,6 +52,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   // Orders state
   const [orders, setOrders] = useState<Order[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [downloadingOrderPdfId, setDownloadingOrderPdfId] = useState<string | null>(null);
 
   // Status feedback
   const [isSaving, setIsSaving] = useState(false);
@@ -98,6 +100,32 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       console.warn('Error loading orders:', e);
     } finally {
       setLoadingOrders(false);
+    }
+  };
+
+  const isOwnFinalizedOrder = (order: Order): boolean => {
+    if (!order || order.status === 'cancelled') return false;
+    const profileId = (profile.id || '').trim();
+    const profileEmail = (profile.email || '').trim().toLowerCase();
+    const orderUserId = (order.userId || '').trim();
+    const orderEmail = (order.customerEmail || '').trim().toLowerCase();
+    const ownsById = Boolean(profileId && orderUserId && profileId === orderUserId);
+    const ownsByEmail = Boolean(profileEmail && orderEmail && profileEmail === orderEmail);
+    return ownsById || ownsByEmail;
+  };
+
+  const handleDownloadOrderPdf = async (order: Order) => {
+    if (!isOwnFinalizedOrder(order) || downloadingOrderPdfId) return;
+    setDownloadingOrderPdfId(order.id);
+    setSaveError(null);
+    try {
+      await downloadOrderReceiptPdf(order, 'summary');
+    } catch (err) {
+      console.error('Error al descargar PDF del pedido:', err);
+      setSaveError('No se pudo generar el PDF del pedido. Por favor, reintenta.');
+      setTimeout(() => setSaveError(null), 4000);
+    } finally {
+      setDownloadingOrderPdfId(null);
     }
   };
 
@@ -430,14 +458,34 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           </div>
                         </div>
 
-                        {/* Order Card Footer: Cantidad de productos */}
-                        <div className="flex items-center justify-between gap-2 pt-1.5 sm:pt-2 border-t border-gray-100">
+                        {/* Order Card Footer: Cantidad de productos y Descarga PDF */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 sm:pt-2 border-t border-gray-100">
                           <span className="text-xs text-gray-500 font-medium">
                             {order.items.reduce((acc, it) => acc + it.quantity, 0)}{' '}
                             {order.items.reduce((acc, it) => acc + it.quantity, 0) === 1
                               ? 'producto'
                               : 'productos en este pedido'}
                           </span>
+                          {isOwnFinalizedOrder(order) && (
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadOrderPdf(order)}
+                              disabled={downloadingOrderPdfId === order.id}
+                              className="inline-flex items-center gap-1.5 bg-[#0058bb] hover:bg-[#004799] disabled:opacity-60 text-white font-semibold px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer"
+                            >
+                              {downloadingOrderPdfId === order.id ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <span>Generando...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>Descargar PDF</span>
+                                </>
+                              )}
+                            </button>
+                          )}
                         </div>
                       </div>
                     );

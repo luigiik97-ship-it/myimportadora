@@ -498,6 +498,7 @@ export const fetchUserOrders = async (userId: string, email: string): Promise<Or
       customerWhatsapp: item.customer_whatsapp || item.customerWhatsapp || '',
       deliveryOption: item.delivery_option || item.deliveryOption || 'pickup',
       shippingMethodName: item.shipping_method_name || item.shippingMethodName || undefined,
+      correoBranch: item.delivery_address?.correoBranch || item.deliveryAddress?.correoBranch || item.correo_branch || item.correoBranch || undefined,
       deliveryAddress: item.delivery_address || item.deliveryAddress || {},
       paymentMethod: item.payment_method || item.paymentMethod || 'transfer',
       items: Array.isArray(item.items)
@@ -512,6 +513,8 @@ export const fetchUserOrders = async (userId: string, email: string): Promise<Or
       createdAt: item.created_at || item.createdAt || new Date().toISOString(),
       emailSentToCustomer: Boolean(item.email_sent_to_customer || item.emailSentToCustomer),
       emailSentToAdmin: Boolean(item.email_sent_to_admin || item.emailSentToAdmin),
+      totalUnits: item.total_units ?? item.totalUnits ?? undefined,
+      source: item.source || item.delivery_address?.source || undefined,
     }));
   } catch (e) {
     console.warn('[Auth] Error al consultar pedidos del usuario:', e);

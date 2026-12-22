@@ -121,7 +121,9 @@ import {
   Bell,
   X,
   Loader2,
+  Download,
 } from 'lucide-react';
+import { downloadOrderReceiptPdf } from '../utils/orderReceipt';
 
 export const resolveOrderItemPrices = (
   it: Order['items'][number],
@@ -389,6 +391,23 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
 
   // Selected order details modal
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [downloadingOrderPdfId, setDownloadingOrderPdfId] = useState<string | null>(null);
+
+  const handleDownloadOrderPdf = async (order: Order) => {
+    if (!order || order.status === 'cancelled' || downloadingOrderPdfId) return;
+    setDownloadingOrderPdfId(order.id);
+    try {
+      await downloadOrderReceiptPdf(order, 'summary');
+    } catch (err) {
+      console.error('Error al descargar PDF del pedido:', err);
+      setActionFeedback({
+        type: 'error',
+        text: 'No se pudo generar el PDF del pedido. Por favor, reintenta.',
+      });
+    } finally {
+      setDownloadingOrderPdfId(null);
+    }
+  };
 
   // SQL schema copied notifications
   const [schemaCopied, setSchemaCopied] = useState(false);
@@ -5094,6 +5113,26 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
                   <MessageSquare className="w-3.5 h-3.5" />
                   WhatsApp Cliente
                 </a>
+                {selectedOrder.status !== 'cancelled' && (
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadOrderPdf(selectedOrder)}
+                    disabled={downloadingOrderPdfId === selectedOrder.id}
+                    className="bg-[#0058bb] hover:bg-[#004799] disabled:opacity-60 text-white font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    {downloadingOrderPdfId === selectedOrder.id ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        Generando PDF...
+                      </>
+                    ) : (
+                      <>
+                        <Download className="w-3.5 h-3.5" />
+                        Descargar PDF
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
 
               <button

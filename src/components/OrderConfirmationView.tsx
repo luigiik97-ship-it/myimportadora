@@ -14,25 +14,15 @@ import {
   AlertCircle,
   FileText
 } from 'lucide-react';
-import { getDirectWhatsAppChatUrl, triggerWhatsAppOpen, normalizeVariantText } from '../services/quickBuyLink';
+import { getDirectWhatsAppChatUrl, triggerWhatsAppOpen } from '../services/quickBuyLink';
 import { OfficialWhatsAppIcon } from './admin/QuickBuyLinkManager';
 import { getOptimizedImageUrl } from '../utils/imageOptimizer';
-import { generateReceiptPdfBlob, ReceiptData } from '../utils/receiptCanvas';
+import { generateReceiptPdfBlob } from '../utils/receiptCanvas';
+import { buildOrderReceiptData, triggerDownloadBlob } from '../utils/orderReceipt';
 
 interface OrderConfirmationViewProps {
   order: Order;
   onContinueShopping: () => void;
-}
-
-function triggerDownloadBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
@@ -77,90 +67,13 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
     triggerWhatsAppOpen(getDirectWhatsAppChatUrl());
   };
 
-  // Construir datos del comprobante para el generador nativo de PDF multipágina
-  const buildReceiptData = (): ReceiptData => {
-    const totalUnits =
-      order.totalUnits ??
-      safeItems.reduce((acc, it) => acc + (it.quantity || 1), 0);
-
-    const isCash = order.paymentMethod === 'cash';
-
-    const resolvedItems = safeItems.map((it) => {
-      // Determinar el precio unitario realmente aplicado en la compra:
-      // Si la compra fue en efectivo, usar cashUnitPrice (o precio de efectivo del ítem)
-      let appliedUnitPrice = it.unitPrice;
-      if (isCash) {
-        if (it.cashUnitPrice !== undefined && it.cashUnitPrice !== null && it.cashUnitPrice > 0) {
-          appliedUnitPrice = it.cashUnitPrice;
-        } else if ((it as any).wholesaleCashPrice && it.isWholesale) {
-          appliedUnitPrice = (it as any).wholesaleCashPrice;
-        } else if ((it as any).retailCashPrice && !it.isWholesale) {
-          appliedUnitPrice = (it as any).retailCashPrice;
-        }
-      }
-
-      const appliedTotalPrice = (isCash && it.totalCashPrice !== undefined && it.totalCashPrice !== null && it.totalCashPrice > 0)
-        ? it.totalCashPrice
-        : (it.totalPrice !== undefined && it.totalPrice !== null && !isCash)
-        ? it.totalPrice
-        : appliedUnitPrice * (it.quantity || 1);
-
-      const normalizedVariant = normalizeVariantText(it.variantText);
-      const setVariantNote =
-        it.pricingMode === 'set' && it.unitsPerSet
-          ? `Set completo x ${it.unitsPerSet} u.`
-          : '';
-      const receiptVariantText = [normalizedVariant, setVariantNote]
-        .filter(Boolean)
-        .join(' · ');
-
-      return {
-        title: it.title,
-        quantity: it.quantity,
-        unitPrice: appliedUnitPrice,
-        cashUnitPrice: it.cashUnitPrice,
-        totalPrice: appliedTotalPrice,
-        totalCashPrice: it.totalCashPrice,
-        variantText: receiptVariantText,
-        image: it.image,
-        isWholesale: it.isWholesale,
-      };
-    });
-
-    const calculatedSubtotal = resolvedItems.reduce((acc, it) => acc + it.totalPrice, 0);
-    const effectiveSubtotal = isCash && calculatedSubtotal > 0
-      ? calculatedSubtotal
-      : (order.subtotal || calculatedSubtotal);
-
-    return {
-      orderNumber: order.orderNumber,
-      total: order.total,
-      subtotal: effectiveSubtotal,
-      totalUnits,
-      itemsCount: safeItems.length,
-      paymentMethod: order.paymentMethod,
-      deliveryOption: order.deliveryOption,
-      shippingMethodName: order.shippingMethodName,
-      correoBranch: order.correoBranch || order.deliveryAddress?.correoBranch,
-      shippingCost: order.shippingCost,
-      cashDiscount: order.cashDiscount,
-      customerName: order.customerName,
-      customerWhatsapp: order.customerWhatsapp,
-      customerEmail: order.customerEmail,
-      deliveryAddress: order.deliveryAddress,
-      createdAt: order.createdAt,
-      source: (order as any).source,
-      items: resolvedItems,
-    };
-  };
-
   // Descargar comprobante en formato PDF
   const handleDownloadPdf = async (mode: 'summary' | 'detail' = 'summary') => {
     try {
       setIsGenerating(mode);
       setToast(null);
 
-      const receiptData = buildReceiptData();
+      const receiptData = buildOrderReceiptData(order);
       const pdfBlob = await generateReceiptPdfBlob(receiptData, { mode });
       const fileName = `Pedido-${order.orderNumber}-${mode === 'detail' ? 'Detalle' : 'Resumen'}.pdf`;
       triggerDownloadBlob(pdfBlob, fileName);
@@ -188,7 +101,7 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
       setIsGenerating('share');
       setToast(null);
 
-      const receiptData = buildReceiptData();
+      const receiptData = buildOrderReceiptData(order);
       const pdfBlob = await generateReceiptPdfBlob(receiptData, { mode: 'summary' });
       const fileName = `Pedido-${order.orderNumber}-Resumen.pdf`;
       const file = new File([pdfBlob], fileName, { type: 'application/pdf' });
