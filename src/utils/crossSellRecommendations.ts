@@ -886,27 +886,34 @@ export function getAddToPurchaseRecommendations(params: {
     });
   }
 
+  const sortScoredMatches = (list: CrossSellAutoMatch[]) => {
+    list.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const aBest = a.product.isBestSeller ? 1 : 0;
+      const bBest = b.product.isBestSeller ? 1 : 0;
+      if (bBest !== aBest) return bBest - aBest;
+      const aSold = Number(a.product.soldCount || 0);
+      const bSold = Number(b.product.soldCount || 0);
+      if (bSold !== aSold) return bSold - aSold;
+      const aRating = Number(a.product.rating || 0);
+      const bRating = Number(b.product.rating || 0);
+      if (bRating !== aRating) return bRating - aRating;
+      return a.product.id.localeCompare(b.product.id);
+    });
+  };
+
   // Deterministic base relevance sort so the automatic pool keeps the most relevant compatible candidates
-  scored.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
-    const aBest = a.product.isBestSeller ? 1 : 0;
-    const bBest = b.product.isBestSeller ? 1 : 0;
-    if (bBest !== aBest) return bBest - aBest;
-    const aSold = Number(a.product.soldCount || 0);
-    const bSold = Number(b.product.soldCount || 0);
-    if (bSold !== aSold) return bSold - aSold;
-    const aRating = Number(a.product.rating || 0);
-    const bRating = Number(b.product.rating || 0);
-    if (bRating !== aRating) return bRating - aRating;
-    return a.product.id.localeCompare(b.product.id);
-  });
+  sortScoredMatches(scored);
+
+  const seedKey = selfId || sourceProduct.title || 'default-seed';
 
   // Stable pseudo-random shuffle seeded strictly by the open product ID, applied ONLY to automatic items
-  const autoMatches = stableSeededShuffle(
+  const compatibleAutoMatches = stableSeededShuffle(
     scored.slice(0, maxAutoPreview),
-    selfId || sourceProduct.title || 'default-seed'
+    seedKey
   );
-  const autoCards: CrossSellRecommendationCard[] = autoMatches.map((m) => ({
+
+  const compatibleAutoCards: CrossSellRecommendationCard[] = compatibleAutoMatches.map((m) => ({
     product: m.product,
     displayImage: m.displayImage,
     matchedSelectedOptions: m.matchedSelectedOptions,
@@ -916,8 +923,100 @@ export function getAddToPurchaseRecommendations(params: {
     reason: m.reason,
   }));
 
-  const combinedCards = [...manualCards, ...autoCards].slice(0, maxItems);
-  const manualItems = manualCards.map((c) => c.product);
+  // Track already selected compatible items (manuals + compatible autos) to guarantee zero duplicates
+  const primaryCards: CrossSellRecommendationCard[] = [...manualCards, ...compatibleAutoCards];
+  const usedIds = new Set<string>(primaryCards.map((c) => c.product.id));
+
+  const fallbackCards: CrossSellRecommendationCard[] = [];
+  const fallbackAutoMatches: CrossSellAutoMatch[] = [];
+
+  // Fill remaining slots (up to maxItems / maxAutoPreview) with same-category products using normal cover image
+  const targetPoolSize = Math.max(maxItems, maxAutoPreview);
+  if (activeSignals.hasRelevantVariant && primaryCards.length < targetPoolSize && sourceCatNorm) {
+    // 1. Any remaining same-category manual items first (normal cover image, no duplicates)
+    for (const mId of manualIds) {
+      if (primaryCards.length + fallbackCards.length >= targetPoolSize) break;
+      const found = productById.get(mId);
+      if (!found || usedIds.has(found.id)) continue;
+      if (normalizeSearchText(found.category) !== sourceCatNorm) continue;
+      const normalCover = getProductCoverImage(found) || (found.images && found.images[0]) || '';
+      usedIds.add(found.id);
+      fallbackCards.push({
+        product: found,
+        displayImage: normalCover,
+        matchedSelectedOptions: undefined,
+        matchedVariantName: undefined,
+        isManual: true,
+        score: 10000,
+        reason: 'Manual (respaldo categoría)',
+      });
+    }
+
+    // 2. Remaining same-category automatic items (normal cover image, stable seeded order, no duplicates)
+    const remainingAutoSlots = Math.max(
+      0,
+      targetPoolSize - (primaryCards.length + fallbackCards.length)
+    );
+    if (remainingAutoSlots > 0) {
+      const sameCategoryCandidates: CrossSellAutoMatch[] = [];
+      for (const cand of eligibleCatalog) {
+        if (usedIds.has(cand.id)) continue;
+        if (excludedSet.has(cand.id)) continue;
+        if (normalizeSearchText(cand.category) !== sourceCatNorm) continue;
+
+        const candSubNorm = normalizeSearchText(cand.subcategory);
+        const sameSubcategory = Boolean(sourceSubNorm && candSubNorm && sourceSubNorm === candSubNorm);
+        const candJewelryTypes = extractJewelryTypes(cand);
+        const sameJewelryType = setsIntersect(sourceJewelryTypes, candJewelryTypes).length > 0;
+        const complementaryJewelry =
+          sourceIsJewelry && sourceJewelryTypes.size > 0 && candJewelryTypes.size > 0 && !sameJewelryType;
+
+        let fallbackScore = 36;
+        if (complementaryJewelry) fallbackScore += 12;
+        if (sameSubcategory) fallbackScore += 20;
+        if (cand.isBestSeller) fallbackScore += 18;
+        const sold = Number(cand.soldCount || 0);
+        if (sold > 0) fallbackScore += Math.min(16, Math.log10(sold + 1) * 6);
+        if ((cand.rating || 0) >= 4.7) fallbackScore += 2;
+
+        const normalCover = getProductCoverImage(cand) || (cand.images && cand.images[0]) || '';
+        sameCategoryCandidates.push({
+          product: cand,
+          score: fallbackScore,
+          reason: sameSubcategory ? 'Misma subcategoría' : 'Misma categoría',
+          displayImage: normalCover,
+          matchedSelectedOptions: undefined,
+          matchedVariantName: undefined,
+        });
+      }
+
+      sortScoredMatches(sameCategoryCandidates);
+      const shuffledFallback = stableSeededShuffle(
+        sameCategoryCandidates.slice(0, Math.max(remainingAutoSlots, maxAutoPreview)),
+        `${seedKey}::category-fallback`
+      );
+
+      for (const m of shuffledFallback) {
+        if (usedIds.has(m.product.id)) continue;
+        usedIds.add(m.product.id);
+        fallbackAutoMatches.push(m);
+        fallbackCards.push({
+          product: m.product,
+          displayImage: m.displayImage,
+          matchedSelectedOptions: undefined,
+          matchedVariantName: undefined,
+          isManual: false,
+          score: m.score,
+          reason: m.reason,
+        });
+        if (primaryCards.length + fallbackCards.length >= targetPoolSize) break;
+      }
+    }
+  }
+
+  const autoMatches = [...compatibleAutoMatches, ...fallbackAutoMatches].slice(0, maxAutoPreview);
+  const combinedCards = [...primaryCards, ...fallbackCards].slice(0, maxItems);
+  const manualItems = combinedCards.filter((c) => c.isManual).map((c) => c.product);
   const autoItems = autoMatches.map((m) => m.product);
   const items = combinedCards.map((c) => c.product);
 
