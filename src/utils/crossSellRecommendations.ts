@@ -98,6 +98,8 @@ const DOMAIN_CLUSTERS: Record<string, string[]> = {
     'juguetes', 'jugueteria', 'peluches', 'munecos', 'figuras', 'llaveros',
     'coleccionables', 'regalos', 'regaleria', 'ninos', 'infantil', 'novedades',
     'libreria', 'escolar', 'juegos',
+    'bricks', 'brick', 'bloques', 'bloque', 'lego', 'armar', 'armables',
+    'construccion', 'didactico', 'didacticos',
   ],
   beauty: [
     'perfumes', 'perfumeria', 'belleza', 'maquillaje', 'cosmetica',
@@ -636,6 +638,27 @@ function getInStockVariantOptionNames(product: Product): string[] {
   return names;
 }
 
+const BRICKS_KEYWORDS = new Set(['brick', 'bricks', 'lego', 'bloques', 'bloque']);
+
+function isBricksProduct(product: Partial<Product>): boolean {
+  const tokens = tokenize(`${product.category || ''} ${product.subcategory || ''} ${product.title || ''}`);
+  return tokens.some((t) => BRICKS_KEYWORDS.has(t));
+}
+
+function isSameCategoryFamily(source: Partial<Product>, cand: Product): boolean {
+  const sourceCat = normalizeSearchText(source.category);
+  const sourceSub = normalizeSearchText(source.subcategory);
+  const candCat = normalizeSearchText(cand.category);
+  const candSub = normalizeSearchText(cand.subcategory);
+
+  if (sourceCat && candCat && sourceCat === candCat) return true;
+  if (sourceCat && candSub && sourceCat === candSub) return true;
+  if (sourceSub && candCat && sourceSub === candCat) return true;
+  if (sourceSub && candSub && sourceSub === candSub) return true;
+  if (isBricksProduct(source) && isBricksProduct(cand)) return true;
+  return false;
+}
+
 export function getAddToPurchaseRecommendations(params: {
   product: Partial<Product> & { id?: string; title?: string; category?: string };
   allProducts: Product[];
@@ -813,7 +836,7 @@ export function getAddToPurchaseRecommendations(params: {
     }
 
     // --- C. Category & Complementary Category Affinity ---
-    const sameCategory = Boolean(sourceCatNorm && candCatNorm && sourceCatNorm === candCatNorm);
+    const sameCategory = isSameCategoryFamily(sourceProduct, cand);
     const sameSubcategory = Boolean(sourceSubNorm && candSubNorm && sourceSubNorm === candSubNorm);
     const sharedClusters = setsIntersect(sourceClusters, candClusters);
 
@@ -825,14 +848,14 @@ export function getAddToPurchaseRecommendations(params: {
         relationScore += 42;
         if (!primaryReason) primaryReason = 'Complemento de joyería';
       } else if (sameCategory) {
-        relationScore += 32;
+        relationScore += 36;
         if (!primaryReason) primaryReason = 'Misma categoría';
       } else {
         relationScore += 28;
         if (!primaryReason) primaryReason = 'Categoría complementaria';
       }
     } else if (sameCategory) {
-      relationScore += 36;
+      relationScore += 48;
       if (!primaryReason) primaryReason = 'Misma categoría';
     } else if (sharedClusters.length > 0) {
       relationScore += 28;
@@ -930,15 +953,15 @@ export function getAddToPurchaseRecommendations(params: {
   const fallbackCards: CrossSellRecommendationCard[] = [];
   const fallbackAutoMatches: CrossSellAutoMatch[] = [];
 
-  // Fill remaining slots (up to maxItems / maxAutoPreview) with same-category products using normal cover image
+  // Fill remaining slots (up to maxItems / maxAutoPreview) with same-category products (including Bricks) using normal cover image
   const targetPoolSize = Math.max(maxItems, maxAutoPreview);
-  if (activeSignals.hasRelevantVariant && primaryCards.length < targetPoolSize && sourceCatNorm) {
+  if (primaryCards.length < targetPoolSize) {
     // 1. Any remaining same-category manual items first (normal cover image, no duplicates)
     for (const mId of manualIds) {
       if (primaryCards.length + fallbackCards.length >= targetPoolSize) break;
       const found = productById.get(mId);
       if (!found || usedIds.has(found.id)) continue;
-      if (normalizeSearchText(found.category) !== sourceCatNorm) continue;
+      if (!isSameCategoryFamily(sourceProduct, found)) continue;
       const normalCover = getProductCoverImage(found) || (found.images && found.images[0]) || '';
       usedIds.add(found.id);
       fallbackCards.push({
@@ -952,7 +975,7 @@ export function getAddToPurchaseRecommendations(params: {
       });
     }
 
-    // 2. Remaining same-category automatic items (normal cover image, stable seeded order, no duplicates)
+    // 2. Remaining same-category automatic items (including Bricks across category/subcategory/title)
     const remainingAutoSlots = Math.max(
       0,
       targetPoolSize - (primaryCards.length + fallbackCards.length)
@@ -962,7 +985,7 @@ export function getAddToPurchaseRecommendations(params: {
       for (const cand of eligibleCatalog) {
         if (usedIds.has(cand.id)) continue;
         if (excludedSet.has(cand.id)) continue;
-        if (normalizeSearchText(cand.category) !== sourceCatNorm) continue;
+        if (!isSameCategoryFamily(sourceProduct, cand)) continue;
 
         const candSubNorm = normalizeSearchText(cand.subcategory);
         const sameSubcategory = Boolean(sourceSubNorm && candSubNorm && sourceSubNorm === candSubNorm);
@@ -971,7 +994,7 @@ export function getAddToPurchaseRecommendations(params: {
         const complementaryJewelry =
           sourceIsJewelry && sourceJewelryTypes.size > 0 && candJewelryTypes.size > 0 && !sameJewelryType;
 
-        let fallbackScore = 36;
+        let fallbackScore = 48;
         if (complementaryJewelry) fallbackScore += 12;
         if (sameSubcategory) fallbackScore += 20;
         if (cand.isBestSeller) fallbackScore += 18;
@@ -997,6 +1020,72 @@ export function getAddToPurchaseRecommendations(params: {
       );
 
       for (const m of shuffledFallback) {
+        if (usedIds.has(m.product.id)) continue;
+        usedIds.add(m.product.id);
+        fallbackAutoMatches.push(m);
+        fallbackCards.push({
+          product: m.product,
+          displayImage: m.displayImage,
+          matchedSelectedOptions: undefined,
+          matchedVariantName: undefined,
+          isManual: false,
+          score: m.score,
+          reason: m.reason,
+        });
+        if (primaryCards.length + fallbackCards.length >= targetPoolSize) break;
+      }
+    }
+
+    // 3. Guaranteed non-empty safety net: if still empty after variant + same-category (e.g. single-product category),
+    // fill with complementary cluster or general in-stock catalog products (normal cover image, no duplicates).
+    if (primaryCards.length + fallbackCards.length === 0 && eligibleCatalog.length > 0) {
+      const safetyCandidates: CrossSellAutoMatch[] = [];
+      for (const cand of eligibleCatalog) {
+        if (usedIds.has(cand.id)) continue;
+        if (excludedSet.has(cand.id)) continue;
+
+        const candClusters = detectDomainClusters(cand);
+        const sharedClusters = setsIntersect(sourceClusters, candClusters);
+        let safetyScore = sharedClusters.length > 0 ? 32 : 10;
+        if (cand.isBestSeller) safetyScore += 18;
+        const sold = Number(cand.soldCount || 0);
+        if (sold > 0) safetyScore += Math.min(16, Math.log10(sold + 1) * 6);
+        if ((cand.rating || 0) >= 4.7) safetyScore += 2;
+
+        const normalCover = getProductCoverImage(cand) || (cand.images && cand.images[0]) || '';
+        safetyCandidates.push({
+          product: cand,
+          score: safetyScore,
+          reason: sharedClusters.length > 0 ? 'Categoría complementaria' : 'Destacado del catálogo',
+          displayImage: normalCover,
+          matchedSelectedOptions: undefined,
+          matchedVariantName: undefined,
+        });
+      }
+
+      // If literally all other in-stock products were in excludedSet, still ensure non-empty
+      if (safetyCandidates.length === 0) {
+        for (const cand of eligibleCatalog) {
+          if (usedIds.has(cand.id)) continue;
+          const normalCover = getProductCoverImage(cand) || (cand.images && cand.images[0]) || '';
+          safetyCandidates.push({
+            product: cand,
+            score: (cand.isBestSeller ? 18 : 0) + Number(cand.soldCount || 0),
+            reason: 'Destacado del catálogo',
+            displayImage: normalCover,
+            matchedSelectedOptions: undefined,
+            matchedVariantName: undefined,
+          });
+        }
+      }
+
+      sortScoredMatches(safetyCandidates);
+      const shuffledSafety = stableSeededShuffle(
+        safetyCandidates.slice(0, targetPoolSize),
+        `${seedKey}::catalog-safety`
+      );
+
+      for (const m of shuffledSafety) {
         if (usedIds.has(m.product.id)) continue;
         usedIds.add(m.product.id);
         fallbackAutoMatches.push(m);
