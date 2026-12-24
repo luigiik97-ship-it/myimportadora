@@ -2429,7 +2429,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 </h2>
                 <div
                   ref={addToPurchaseTrackRef}
-                  className="flex gap-2.5 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1 touch-pan-x overscroll-x-contain"
+                  className="flex gap-2.5 overflow-x-auto overflow-y-hidden no-scrollbar snap-x snap-proximity pb-1 [touch-action:pan-x_pan-y] overscroll-x-contain"
                 >
                   {addToPurchaseCards.map((card) => {
                     const item = card.product;
@@ -2493,7 +2493,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                             );
                           }
                         }}
-                        className="shrink-0 w-[112px] sm:w-[124px] aspect-square snap-start rounded-xl overflow-hidden relative bg-gray-50 border border-gray-200/90 hover:border-gray-300 cursor-pointer transition-colors group"
+                        className="shrink-0 w-[112px] sm:w-[124px] aspect-square snap-start rounded-xl overflow-hidden relative bg-gray-50 border border-gray-200/90 hover:border-gray-300 cursor-pointer transition-colors group select-none [touch-action:pan-x_pan-y]"
                       >
                         <ImageWithSkeleton
                           key={cardImageSrc}
@@ -2502,8 +2502,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                           targetWidth={320}
                           quality={75}
                           aspectRatio="aspect-square"
-                          className="w-full h-full"
-                          imgClassName="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-300"
+                          draggable={false}
+                          className="w-full h-full [touch-action:pan-x_pan-y]"
+                          imgClassName="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-300 select-none [touch-action:pan-x_pan-y]"
                         />
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent pt-5 pb-1.5 px-2 flex items-end justify-start pointer-events-none">
                           <span className="inline-flex items-center gap-1 text-white font-bold font-['Montserrat'] text-sm sm:text-[15px] leading-none drop-shadow-xs">
