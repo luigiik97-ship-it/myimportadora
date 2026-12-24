@@ -18,6 +18,7 @@ import {
   getProductQuantityStep,
   isQuantityCompatibleWithStep,
 } from '../utils/variantHelpers';
+import { sanitizeRelatedIdList } from '../utils/crossSellRecommendations';
 import { isAdminAuthenticated, requireAdminAuth } from './adminAuth';
 import {
   reconcileCategoriesWithProducts,
@@ -190,6 +191,8 @@ export const hasProductsDataChanged = (prev: Product[], next: Product[]): boolea
     if ((a.quantityStep || 1) !== (b.quantityStep || 1)) return true;
     if ((a.defaultSetUnits || 0) !== (b.defaultSetUnits || 0)) return true;
     if ((a.transferMarkupPercent ?? null) !== (b.transferMarkupPercent ?? null)) return true;
+    if (JSON.stringify(a.manualRelatedIds || []) !== JSON.stringify(b.manualRelatedIds || [])) return true;
+    if (JSON.stringify(a.excludedRelatedIds || []) !== JSON.stringify(b.excludedRelatedIds || [])) return true;
     if (JSON.stringify(a.priceTiers || []) !== JSON.stringify(b.priceTiers || [])) return true;
     if (JSON.stringify(a.variantTypes || []) !== JSON.stringify(b.variantTypes || [])) return true;
   }
@@ -753,6 +756,8 @@ function extractProductPricingMeta(
   quantityStep?: number;
   defaultSetUnits?: number;
   transferMarkupPercent?: number;
+  manualRelatedIds?: string[];
+  excludedRelatedIds?: string[];
 } {
   let pricingMode: ProductPricingMode = 'normal';
   const rawMode = item?.pricing_mode ?? item?.pricingMode;
@@ -843,7 +848,47 @@ function extractProductPricingMeta(
     }
   }
 
-  return { pricingMode, priceTiers, quantityStep, defaultSetUnits, transferMarkupPercent };
+  const selfProductId = item?.id ? String(item.id) : (item?.product_id ? String(item.product_id) : undefined);
+
+  let manualRelatedIds: string[] | undefined = undefined;
+  const rawManualRelated = item?.manual_related_ids ?? item?.manualRelatedIds;
+  if (rawManualRelated !== undefined && rawManualRelated !== null) {
+    const cleaned = sanitizeRelatedIdList(rawManualRelated, selfProductId);
+    if (cleaned.length > 0) manualRelatedIds = cleaned;
+  } else if (Array.isArray(rawSpecs)) {
+    const manualSpec = rawSpecs.find(
+      (s: any) => s && (s.key === '__manual_related_ids' || s.label === '__manual_related_ids')
+    );
+    if (manualSpec && manualSpec.value) {
+      const cleaned = sanitizeRelatedIdList(manualSpec.value, selfProductId);
+      if (cleaned.length > 0) manualRelatedIds = cleaned;
+    }
+  }
+
+  let excludedRelatedIds: string[] | undefined = undefined;
+  const rawExcludedRelated = item?.excluded_related_ids ?? item?.excludedRelatedIds;
+  if (rawExcludedRelated !== undefined && rawExcludedRelated !== null) {
+    const cleaned = sanitizeRelatedIdList(rawExcludedRelated, selfProductId);
+    if (cleaned.length > 0) excludedRelatedIds = cleaned;
+  } else if (Array.isArray(rawSpecs)) {
+    const excludedSpec = rawSpecs.find(
+      (s: any) => s && (s.key === '__excluded_related_ids' || s.label === '__excluded_related_ids')
+    );
+    if (excludedSpec && excludedSpec.value) {
+      const cleaned = sanitizeRelatedIdList(excludedSpec.value, selfProductId);
+      if (cleaned.length > 0) excludedRelatedIds = cleaned;
+    }
+  }
+
+  return {
+    pricingMode,
+    priceTiers,
+    quantityStep,
+    defaultSetUnits,
+    transferMarkupPercent,
+    manualRelatedIds,
+    excludedRelatedIds,
+  };
 }
 
 export const fetchProducts = async (options?: { force?: boolean }): Promise<Product[]> => {
@@ -1030,6 +1075,8 @@ export const fetchProducts = async (options?: { force?: boolean }): Promise<Prod
                 quantityStep: pricingMeta.quantityStep,
                 defaultSetUnits: pricingMeta.defaultSetUnits,
                 transferMarkupPercent: pricingMeta.transferMarkupPercent,
+                manualRelatedIds: pricingMeta.manualRelatedIds,
+                excludedRelatedIds: pricingMeta.excludedRelatedIds,
                 colors,
                 sizeVariants,
                 variantTypes,
@@ -1240,6 +1287,8 @@ export const fetchSingleProduct = async (id: string): Promise<Product | null> =>
       quantityStep: pricingMeta.quantityStep,
       defaultSetUnits: pricingMeta.defaultSetUnits,
       transferMarkupPercent: pricingMeta.transferMarkupPercent,
+      manualRelatedIds: pricingMeta.manualRelatedIds,
+      excludedRelatedIds: pricingMeta.excludedRelatedIds,
       colors,
       sizeVariants,
       variantTypes,
@@ -1335,6 +1384,10 @@ export const createProduct = async (product: Omit<Product, 'id'> & { id?: string
       ? Number(newProduct.transferMarkupPercent)
       : undefined;
 
+  const normalizedCreateManualRelated = sanitizeRelatedIdList(newProduct.manualRelatedIds, newProduct.id);
+  const normalizedCreateExcludedRelated = sanitizeRelatedIdList(newProduct.excludedRelatedIds, newProduct.id)
+    .filter((id) => !normalizedCreateManualRelated.includes(id));
+
   const specsWithMeta: ProductSpec[] = [
     ...cleanUserSpecs,
     { label: SPECS_VARIANT_TYPES_KEY, value: serializedVariantTypesMeta },
@@ -1350,6 +1403,12 @@ export const createProduct = async (product: Omit<Product, 'id'> & { id?: string
       : []),
     ...(normalizedCreateTransferMarkup !== undefined
       ? [{ label: '__transfer_markup_percent', value: String(normalizedCreateTransferMarkup) }]
+      : []),
+    ...(normalizedCreateManualRelated.length > 0
+      ? [{ label: '__manual_related_ids', value: JSON.stringify(normalizedCreateManualRelated) }]
+      : []),
+    ...(normalizedCreateExcludedRelated.length > 0
+      ? [{ label: '__excluded_related_ids', value: JSON.stringify(normalizedCreateExcludedRelated) }]
       : []),
     ...(newProduct.cashPrice !== undefined && newProduct.cashPrice !== null ? [{ label: '__cash_price', value: String(newProduct.cashPrice) }] : []),
     ...(targetRetailCashPrice !== undefined && targetRetailCashPrice !== null ? [{ label: '__retail_cash_price', value: String(targetRetailCashPrice) }] : []),
@@ -1435,6 +1494,8 @@ export const createProduct = async (product: Omit<Product, 'id'> & { id?: string
   newProduct.quantityStep = normalizedCreateQuantityStep;
   newProduct.defaultSetUnits = normalizedCreateSetUnits;
   newProduct.transferMarkupPercent = normalizedCreateTransferMarkup;
+  newProduct.manualRelatedIds = normalizedCreateManualRelated.length > 0 ? normalizedCreateManualRelated : undefined;
+  newProduct.excludedRelatedIds = normalizedCreateExcludedRelated.length > 0 ? normalizedCreateExcludedRelated : undefined;
 
   // Always update local cache
   const local = getLocalProducts();
@@ -1536,6 +1597,17 @@ export const updateProduct = async (id: string, updates: Partial<Product>): Prom
       ? Number(rawTargetTransferMarkup)
       : undefined;
 
+  const targetManualRelatedList = sanitizeRelatedIdList(
+    'manualRelatedIds' in updates ? updates.manualRelatedIds : existingProduct?.manualRelatedIds,
+    id
+  );
+  const targetExcludedRelatedList = sanitizeRelatedIdList(
+    'excludedRelatedIds' in updates ? updates.excludedRelatedIds : existingProduct?.excludedRelatedIds,
+    id
+  ).filter((exclId) => !targetManualRelatedList.includes(exclId));
+  const targetManualRelatedIds = targetManualRelatedList.length > 0 ? targetManualRelatedList : undefined;
+  const targetExcludedRelatedIds = targetExcludedRelatedList.length > 0 ? targetExcludedRelatedList : undefined;
+
   const specsWithMeta: ProductSpec[] = [
     ...baseSpecs,
     { label: SPECS_VARIANT_TYPES_KEY, value: serializedVariantTypesMeta },
@@ -1551,6 +1623,12 @@ export const updateProduct = async (id: string, updates: Partial<Product>): Prom
       : []),
     ...(targetTransferMarkupPercent !== undefined
       ? [{ label: '__transfer_markup_percent', value: String(targetTransferMarkupPercent) }]
+      : []),
+    ...(targetManualRelatedIds
+      ? [{ label: '__manual_related_ids', value: JSON.stringify(targetManualRelatedIds) }]
+      : []),
+    ...(targetExcludedRelatedIds
+      ? [{ label: '__excluded_related_ids', value: JSON.stringify(targetExcludedRelatedIds) }]
       : []),
     ...(targetCashPrice !== undefined && targetCashPrice !== null ? [{ label: '__cash_price', value: String(targetCashPrice) }] : []),
     ...(targetRetailCashPrice !== undefined && targetRetailCashPrice !== null ? [{ label: '__retail_cash_price', value: String(targetRetailCashPrice) }] : []),
@@ -1665,6 +1743,8 @@ export const updateProduct = async (id: string, updates: Partial<Product>): Prom
         quantityStep: targetQuantityStep,
         defaultSetUnits: targetDefaultSetUnits,
         transferMarkupPercent: targetTransferMarkupPercent,
+        manualRelatedIds: targetManualRelatedIds,
+        excludedRelatedIds: targetExcludedRelatedIds,
         tagId: updates.tagId !== undefined ? updates.tagId : existingProduct?.tagId,
         tag: updates.tag !== undefined ? updates.tag : existingProduct?.tag,
       }
@@ -1687,6 +1767,8 @@ export const updateProduct = async (id: string, updates: Partial<Product>): Prom
         quantityStep: targetQuantityStep,
         defaultSetUnits: targetDefaultSetUnits,
         transferMarkupPercent: targetTransferMarkupPercent,
+        manualRelatedIds: targetManualRelatedIds,
+        excludedRelatedIds: targetExcludedRelatedIds,
         colors,
         sizeVariants,
         variantTypes: currentVariantTypes,

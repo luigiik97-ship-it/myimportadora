@@ -24,6 +24,8 @@ import {
   calcTransferFromCash,
 } from './admin/VariantManager';
 import { StandaloneVariantsManager } from './admin/StandaloneVariantsManager';
+import { RelatedProductsManager } from './admin/RelatedProductsManager';
+import { sanitizeRelatedIdList } from '../utils/crossSellRecommendations';
 import { BulkPriceUpdate } from './admin/BulkPriceUpdate';
 import { CategoryManager } from './admin/CategoryManager';
 import { ClassicStar } from './common/ClassicStar';
@@ -804,6 +806,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
       soldCount: 0,
       isBestSeller: false,
       videoUrl: '',
+      manualRelatedIds: [],
+      excludedRelatedIds: [],
     });
     setGalleryUrlInput('');
     setIsUploadingGalleryImages(false);
@@ -849,6 +853,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
       cloned.defaultSetUnits !== undefined && !isNaN(Number(cloned.defaultSetUnits)) && Number(cloned.defaultSetUnits) >= 1
         ? Math.floor(Number(cloned.defaultSetUnits))
         : undefined;
+    cloned.manualRelatedIds = sanitizeRelatedIdList(cloned.manualRelatedIds, cloned.id);
+    cloned.excludedRelatedIds = sanitizeRelatedIdList(cloned.excludedRelatedIds, cloned.id).filter(
+      (exId) => !cloned.manualRelatedIds.includes(exId)
+    );
 
     console.log(`\n================== [CASH & VARIANT DEBUG - POST-LOAD (Admin Edit Open)] ==================`);
     console.log(`[Admin Edit Open] Abriendo edición para producto "${cloned.title}" (ID: ${cloned.id})`);
@@ -1189,6 +1197,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
       ? (additionalImageInputUrl && !additionalImageInputUrl.startsWith('blob:') ? additionalImageInputUrl : '')
       : rawAdditionalImg;
 
+    const sanitizedManualRelatedIds = sanitizeRelatedIdList(
+      editingProduct.manualRelatedIds,
+      editingProduct.id
+    );
+    const sanitizedExcludedRelatedIds = sanitizeRelatedIdList(
+      editingProduct.excludedRelatedIds,
+      editingProduct.id
+    ).filter((exId) => !sanitizedManualRelatedIds.includes(exId));
+
     const productPayload: Partial<Product> = {
       ...editingProduct,
       additionalImage: effectiveAdditionalImage,
@@ -1204,6 +1221,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
       priceTiers: sanitizedTiers,
       quantityStep: sanitizedQuantityStep,
       defaultSetUnits: sanitizedDefaultSetUnits,
+      manualRelatedIds: sanitizedManualRelatedIds,
+      excludedRelatedIds: sanitizedExcludedRelatedIds,
       variantTypes: currentVariantTypes,
       colors,
       sizeVariants,
@@ -4793,6 +4812,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ onExitAdmin, onSelectProdu
                   </div>
                 </div>
               </div>
+
+              {/* SECCIÓN: Sumá a tu compra (Relacionados manuales, automáticos y excluidos) */}
+              <RelatedProductsManager
+                editingProduct={editingProduct}
+                allProducts={products}
+                onChangeManualIds={(nextManualIds) =>
+                  setEditingProduct((prev) => (prev ? { ...prev, manualRelatedIds: nextManualIds } : prev))
+                }
+                onChangeExcludedIds={(nextExcludedIds) =>
+                  setEditingProduct((prev) => (prev ? { ...prev, excludedRelatedIds: nextExcludedIds } : prev))
+                }
+              />
 
               {/* Submit Buttons */}
               <div className="flex justify-end gap-3 pt-3 border-t border-gray-200">

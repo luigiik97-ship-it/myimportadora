@@ -103,6 +103,8 @@ export interface Product {
   isBestSeller?: boolean;
   tagId?: string; // ID de la etiqueta asignada
   tag?: ProductTag; // Datos de la etiqueta asignada
+  manualRelatedIds?: string[]; // IDs elegidos manualmente para "Sumá a tu compra" (van primeros)
+  excludedRelatedIds?: string[]; // IDs excluidos de las recomendaciones automáticas de "Sumá a tu compra"
   createdAt?: string;
 }
 

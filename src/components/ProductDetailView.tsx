@@ -25,6 +25,7 @@ import {
   getMaxValidQuantityForStock,
   normalizeQuantityToStep,
 } from '../utils/variantHelpers';
+import { getAddToPurchaseRecommendations } from '../utils/crossSellRecommendations';
 import { ClassicStar as Star } from './common/ClassicStar';
 import { MichyOfficialBadge } from './common/MichyOfficialBadge';
 import { ImageWithSkeleton } from './common/ImageWithSkeleton';
@@ -103,7 +104,11 @@ interface ProductDetailViewProps {
     selectedImage?: string,
     selectedVariants?: Record<string, string>
   ) => void;
-  onSelectRelated: (product: Product) => void;
+  onSelectRelated: (
+    product: Product,
+    variants?: Record<string, string>,
+    img?: string
+  ) => void;
   currentUser?: UserProfile | null;
   onOpenAuth?: () => void;
 }
@@ -1098,6 +1103,23 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     return [...primary, ...remaining].slice(0, 8);
   }, [allProducts, product.id, product.category]);
 
+  const addToPurchaseTrackRef = useRef<HTMLDivElement>(null);
+
+  const addToPurchaseCards = useMemo(() => {
+    return getAddToPurchaseRecommendations({
+      product,
+      allProducts,
+      selectedOptions: variantTypes.length > 0 ? selectedOptions : undefined,
+      maxItems: 12,
+    }).cards;
+  }, [product, allProducts, variantTypes.length, selectedOptions]);
+
+  useEffect(() => {
+    if (addToPurchaseTrackRef.current) {
+      addToPurchaseTrackRef.current.scrollLeft = 0;
+    }
+  }, [product.id, selectedOptions]);
+
   // --- Shipping Calculator (Informativo) ---
   // Prioridad por rapidez: Uber Moto (1) -> Envío Flex (2) -> Correo Argentino (3) -> Sucursal (4)
   const getShippingSpeedRank = (opt: ShippingOption): number => {
@@ -1745,7 +1767,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           </div>
 
           {/* Right Column: Pricing, Variants & Purchase Actions (Lg: cols 5) - Clean, compact & non-sticky */}
-          <div className="lg:col-span-5 flex flex-col gap-2 sm:gap-2.5 md:gap-3 px-2 sm:px-0 pt-2 sm:pt-0">
+          <div className="lg:col-span-5 min-w-0 flex flex-col gap-2 sm:gap-2.5 md:gap-3 px-2 sm:px-0 pt-2 sm:pt-0">
             {/* Condition & Rating */}
             <div className="order-1 flex items-center justify-between text-xs sm:text-sm text-gray-500">
               <span>Nuevo | +{formattedSoldCount} vendidos</span>
@@ -2394,6 +2416,112 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 )}
               </div>
             </div>
+
+            {/* Sumá a tu compra - Carrusel horizontal deslizable entre retiro gratis y sello oficial */}
+            {addToPurchaseCards.length > 0 && (
+              <section
+                id="suma-a-tu-compra"
+                aria-label="Sumá a tu compra"
+                className="order-7 lg:order-8 min-w-0 w-full pt-2.5 sm:pt-3 border-t border-gray-100 md:border-gray-200/80"
+              >
+                <h2 className="text-sm sm:text-base font-bold text-gray-900 font-['Montserrat'] mb-2.5">
+                  Sumá a tu compra
+                </h2>
+                <div
+                  ref={addToPurchaseTrackRef}
+                  className="flex gap-2.5 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1 touch-pan-x overscroll-x-contain"
+                >
+                  {addToPurchaseCards.map((card) => {
+                    const item = card.product;
+                    const matchedOpts = card.matchedSelectedOptions || {};
+                    const resolved = getResolvedProductPrices(item, matchedOpts);
+                    let cardWholesalePrice = isCashMode
+                      ? resolved.wholesaleCashPrice
+                      : resolved.wholesalePrice;
+
+                    if (isTieredPricingActive(item)) {
+                      const tiers = getNormalizedPriceTiers(item);
+                      const firstTier = tiers[0];
+                      if (firstTier) {
+                        const minWholesale = item.minWholesaleQty || 1;
+                        const tierResolved = resolveProductPricesForQuantity(
+                          item,
+                          matchedOpts,
+                          undefined,
+                          firstTier.minQty
+                        );
+                        const isWholesaleAtFirstTier = firstTier.minQty >= minWholesale;
+                        cardWholesalePrice = isCashMode
+                          ? isWholesaleAtFirstTier
+                            ? tierResolved.wholesaleCashPrice
+                            : tierResolved.retailCashPrice
+                          : isWholesaleAtFirstTier
+                          ? tierResolved.wholesalePrice
+                          : tierResolved.retailPrice;
+                      }
+                    } else if (isSetSaleActive(item)) {
+                      const unitsPerSet = getSelectedVariantSetUnits(item, matchedOpts);
+                      cardWholesalePrice = getInformativeUnitPrice(cardWholesalePrice, unitsPerSet);
+                    }
+
+                    const cardImageSrc =
+                      card.displayImage ||
+                      getProductCoverImage(item) ||
+                      (item.images && item.images[0]) ||
+                      '';
+
+                    return (
+                      <div
+                        key={`${item.id}-${card.matchedVariantName || 'base'}`}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={item.title}
+                        onClick={() =>
+                          onSelectRelated(
+                            item,
+                            card.matchedSelectedOptions,
+                            card.matchedSelectedOptions ? cardImageSrc : undefined
+                          )
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onSelectRelated(
+                              item,
+                              card.matchedSelectedOptions,
+                              card.matchedSelectedOptions ? cardImageSrc : undefined
+                            );
+                          }
+                        }}
+                        className="shrink-0 w-[112px] sm:w-[124px] aspect-square snap-start rounded-xl overflow-hidden relative bg-gray-50 border border-gray-200/90 hover:border-gray-300 cursor-pointer transition-colors group"
+                      >
+                        <ImageWithSkeleton
+                          key={cardImageSrc}
+                          src={cardImageSrc}
+                          alt={item.title}
+                          targetWidth={320}
+                          quality={75}
+                          aspectRatio="aspect-square"
+                          className="w-full h-full"
+                          imgClassName="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-300"
+                        />
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent pt-5 pb-1.5 px-2 flex items-end justify-start pointer-events-none">
+                          <span className="inline-flex items-center gap-1 text-white font-bold font-['Montserrat'] text-sm sm:text-[15px] leading-none drop-shadow-xs">
+                            <span>${cardWholesalePrice.toLocaleString('es-AR')}</span>
+                            {isCashMode && (
+                              <Banknote
+                                className="w-3.5 h-3.5 text-[#4ade80] shrink-0"
+                                aria-label="Precio en efectivo"
+                              />
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
             {/* Official Store Badge & Guarantees */}
             <div className="order-8 lg:order-9 mt-0.5 sm:mt-1 pt-2.5 sm:pt-3.5 border-t border-gray-100 md:border-gray-200/80 space-y-3">
